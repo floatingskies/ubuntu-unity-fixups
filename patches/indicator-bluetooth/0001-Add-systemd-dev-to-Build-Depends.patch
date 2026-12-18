@@ -1,0 +1,12 @@
+diff --git a/debian/control b/debian/control
+index 3b45aae..2d2edb8 100644
+--- a/debian/control
++++ b/debian/control
+@@ -8,6 +8,7 @@ Build-Depends: debhelper (>= 9.0),
+                gnome-common,
+                libglib2.0-dev,
+                systemd,
++               systemd-dev,
+                valac (>=0.18),
+ Standards-Version: 3.9.4
+ Homepage: https://launchpad.net/indicator-bluetooth

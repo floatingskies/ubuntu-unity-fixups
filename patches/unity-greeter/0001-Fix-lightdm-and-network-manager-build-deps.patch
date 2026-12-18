@@ -1,0 +1,24 @@
+diff --git a/debian/control b/debian/control
+index 15f0bc5..fb66640 100644
+--- a/debian/control
++++ b/debian/control
+@@ -17,7 +17,8 @@ Build-Depends: appmenu-gtk3,
+                libgtk-3-dev,
+                libindicator3-dev,
+                libido3-0.1-dev (>= 13.10.0),
+-               liblightdm-gobject-1-dev (>= 1.4.0),
++               liblightdm-gobject-dev (>= 1.4.0),
++               lightdm-vala,
+                libpixman-1-dev,
+                valac (>= 0.20.0),
+                valgrind [amd64],
+@@ -42,7 +43,8 @@ Recommends: indicator-application,
+             indicator-power,
+             indicator-session,
+             indicator-sound,
+-            network-manager-gnome,
++            network-manager-applet,
++            nm-connection-editor,
+ Suggests: lightdm (>= 1.20.0-0ubuntu2~),
+ Provides: lightdm-greeter
+ Breaks: edubuntu-artwork (<< 12.01.1~)

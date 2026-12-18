@@ -1,0 +1,1441 @@
+diff --git a/debian/patches/remove_unicode_licensed.patch b/debian/patches/remove_unicode_licensed.patch
+index e1608f3..694c309 100644
+--- a/debian/patches/remove_unicode_licensed.patch
++++ b/debian/patches/remove_unicode_licensed.patch
+@@ -1,39 +1,13 @@
+-Description: Replace unicode-licensed code with ICU-based implementation.
+- Replace unicode-licensed code in NuxCore/Character/NUni.cpp with ICU-based
+- implementation. This implementation is provided in file
+- NuxCore/Character/icu_conversions.cpp
+-Author: Tomasz Jeruzalski <tomekdev17@gmail.com>
+-Last-Update: 2026-04-12
+----
+-
+-Index: nux/NuxCore/Character/NUni.cpp
+-===================================================================
+---- nux.orig/NuxCore/Character/NUni.cpp
+-+++ /dev/null
+-@@ -1,909 +0,0 @@
+--/*
+-- * Copyright 2010 Inalogic® Inc.
+-- *
+-- * This program is free software: you can redistribute it and/or modify it
+-- * under the terms of the GNU Lesser General Public License, as
+-- * published by the  Free Software Foundation; either version 2.1 or 3.0
+-- * of the License.
+-- *
+-- * This program is distributed in the hope that it will be useful, but
+-- * WITHOUT ANY WARRANTY; without even the implied warranties of
+-- * MERCHANTABILITY, SATISFACTORY QUALITY or FITNESS FOR A PARTICULAR
+-- * PURPOSE.  See the applicable version of the GNU Lesser General Public
+-- * License for more details.
+-- *
+-- * You should have received a copy of both the GNU Lesser General Public
+-- * License along with this program. If not, see <http://www.gnu.org/licenses/>
+-- *
+-- * Authored by: Jay Taoko <jaytaoko@inalogic.com>
+-- *
+-- */
+--
++diff --git a/NuxCore/Character/NUni.cpp b/NuxCore/Character/NUni.cpp
++index 2ae7563..035fc7b 100644
++--- a/NuxCore/Character/NUni.cpp
+++++ b/NuxCore/Character/NUni.cpp
++@@ -19,891 +19,528 @@
++  *
++  */
++ 
+ -
+--/*
++ /*
+ - * Copyright 2001-2004 Unicode, Inc.
+ - *
+ - * Disclaimer
+@@ -53,8 +27,11 @@ Index: nux/NuxCore/Character/NUni.cpp
+ - * Unicode Standard, and to make copies of this file in any form
+ - * for internal or external distribution as long as this notice
+ - * remains attached.
+-- */
+--
+++ * Clean-room UTF-8/UTF-16/UTF-32 conversion helpers.
+++ * Written from the Unicode encoding rules for nux; no code or license
+++ * text from Unicode Inc. is included.
++  */
++ 
+ -/* ---------------------------------------------------------------------
+ -
+ -    Conversions between UTF32, UTF-16, and UTF-8. Source code file.
+@@ -74,12 +51,12 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -
+ ------------------------------------------------------------------------- */
+ -
+--#include "NuxCore.h"
++ #include "NuxCore.h"
+ -//#include "NUni.h"
+--
+--namespace nux
+--{
+--
++ 
++ namespace nux
++ {
++ 
+ -  static const int halfShift  = 10; /* used for shifting by 10 bits */
+ -
+ -  static const unsigned int halfBase = 0x0010000UL;
+@@ -92,28 +69,64 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -
+ -
+ -  ConversionResult ConvertUTF32toUTF16 (const unsigned int **sourceStart, const unsigned int *sourceEnd, wchar_t **targetStart, wchar_t *targetEnd, ConversionFlags flags)
+--  {
+++  namespace
++   {
+ -    ConversionResult result = conversionOK;
+ -    const unsigned int *source = *sourceStart;
+ -    wchar_t *target = *targetStart;
+--
+++    const unsigned int kReplacementChar = 0x0000FFFD;
+++    const unsigned int kMaxLegalCodePoint = 0x0010FFFF;
+++    const unsigned int kSurrogateHighFirst = 0xD800;
+++    const unsigned int kSurrogateHighLast = 0xDBFF;
+++    const unsigned int kSurrogateLowFirst = 0xDC00;
+++    const unsigned int kSurrogateLowLast = 0xDFFF;
+++
+++    bool isHighSurrogate (unsigned int c)
+++    {
+++      return c >= kSurrogateHighFirst && c <= kSurrogateHighLast;
+++    }
++ 
+ -    while (source < sourceEnd)
+--    {
+++    bool isLowSurrogate (unsigned int c)
++     {
+ -      unsigned int ch;
+--
+++      return c >= kSurrogateLowFirst && c <= kSurrogateLowLast;
+++    }
++ 
+ -      if (target >= targetEnd)
+ -      {
+ -        result = targetExhausted;
+ -        break;
+ -      }
+--
+++    bool isSurrogate (unsigned int c)
+++    {
+++      return isHighSurrogate (c) || isLowSurrogate (c);
+++    }
+++
+++    enum Utf8DecodeResult
+++    {
+++      utf8Decoded,
+++      utf8Truncated,
+++      utf8Invalid
+++    };
+++
+++    Utf8DecodeResult decodeUtf8 (const unsigned char *source,
+++                                 const unsigned char *sourceEnd,
+++                                 unsigned int *codepoint,
+++                                 unsigned int *length)
+++    {
+++      if (source >= sourceEnd)
+++        return utf8Truncated;
++ 
+ -      ch = *source++;
+--
+++      const unsigned char first = *source;
++ 
+ -      if (ch <= UNI_MAX_BMP)   /* Target is a character <= 0xFFFF */
+ -      {
+ -        /* UTF-16 surrogate values are illegal in UTF-32; 0xffff or 0xfffe are both reserved values */
+ -        if (ch >= UNI_SUR_HIGH_START && ch <= UNI_SUR_LOW_END)
+--        {
+++      if (first < 0x80)
++         {
+ -          if (flags == strictConversion)
+ -          {
+ -            --source; /* return to the illegal value itself */
+@@ -124,64 +137,103 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -          {
+ -            *target++ = UNI_REPLACEMENT_CHAR;
+ -          }
+--        }
+++          *codepoint = first;
+++          *length = 1;
+++          return utf8Decoded;
++         }
+ -        else
+--        {
+++
+++      unsigned int needed;
+++      unsigned int minimum;
+++      unsigned int value;
+++
+++      if ((first & 0xE0) == 0xC0)
++         {
+ -          *target++ = (wchar_t) ch; /* normal case */
+--        }
+++          needed = 1;
+++          minimum = 0x80;
+++          value = first & 0x1F;
++         }
+ -      }
+ -      else if (ch > UNI_MAX_LEGAL_UTF32)
+ -      {
+ -        if (flags == strictConversion)
+--        {
+++      else if ((first & 0xF0) == 0xE0)
++         {
+ -          result = sourceIllegal;
+--        }
+++          needed = 2;
+++          minimum = 0x800;
+++          value = first & 0x0F;
++         }
+ -        else
+--        {
+++      else if ((first & 0xF8) == 0xF0)
++         {
+ -          *target++ = UNI_REPLACEMENT_CHAR;
+--        }
+++          needed = 3;
+++          minimum = 0x10000;
+++          value = first & 0x07;
++         }
+ -      }
+--      else
++       else
+ -      {
+ -        /* target is a character in range 0xFFFF - 0x10FFFF. */
+ -        if (target + 1 >= targetEnd)
+--        {
++         {
+ -          --source; /* Back up source pointer! */
+ -          result = targetExhausted;
+ -          break;
+--        }
+--
+++          return utf8Invalid;
++         }
++ 
+ -        ch -= halfBase;
+ -        *target++ = (wchar_t) ( (ch >> halfShift) + UNI_SUR_HIGH_START);
+ -        *target++ = (wchar_t) ( (ch & halfMask) + UNI_SUR_LOW_START);
+ -      }
+ -    }
+--
+++      if (static_cast<unsigned int> (sourceEnd - source) < needed + 1)
+++        return utf8Truncated;
++ 
+ -    *sourceStart = source;
+ -    *targetStart = target;
+ -    return result;
+ -  }
+--
+++      for (unsigned int i = 1; i <= needed; ++i)
+++        {
+++          const unsigned char next = source[i];
+++          if ((next & 0xC0) != 0x80)
+++            return utf8Invalid;
++ 
+ -  /* --------------------------------------------------------------------- */
+--
+++          value = (value << 6) | (next & 0x3F);
+++        }
++ 
+ -  ConversionResult ConvertUTF16toUTF32 (const wchar_t **sourceStart, const wchar_t *sourceEnd, unsigned int **targetStart, unsigned int *targetEnd, ConversionFlags flags)
+ -  {
+ -    ConversionResult result = conversionOK;
+ -    const wchar_t *source = *sourceStart;
+ -    unsigned int *target = *targetStart;
+ -    unsigned int ch, ch2;
+--
+++      if (value < minimum || value > kMaxLegalCodePoint || isSurrogate (value))
+++        return utf8Invalid;
++ 
+ -    while (source < sourceEnd)
+ -    {
+ -      const wchar_t *oldSource = source; /*  In case we have to back up because of target overflow. */
+ -      ch = *source++;
+--
+++      *codepoint = value;
+++      *length = needed + 1;
+++      return utf8Decoded;
+++    }
++ 
+ -      /* If we have a surrogate pair, convert to UTF32 first. */
+ -      if (ch >= UNI_SUR_HIGH_START && ch <= UNI_SUR_HIGH_END)
+ -      {
+ -        /* If the 16 bits following the high surrogate are in the source buffer... */
+ -        if (source < sourceEnd)
+--        {
+++    unsigned int encodeUtf8 (unsigned int codepoint, unsigned char *target)
+++    {
+++      if (codepoint <= 0x7F)
++         {
+ -          ch2 = *source;
+ -
+ -          /* If it's a low surrogate, convert to UTF32. */
+@@ -197,23 +249,36 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -            result = sourceIllegal;
+ -            break;
+ -          }
+--        }
+++          target[0] = static_cast<unsigned char> (codepoint);
+++          return 1;
++         }
+ -        else     /* We don't have the 16 bits following the high surrogate. */
+--        {
+++
+++      if (codepoint <= 0x7FF)
++         {
+ -          --source; /* return to the high surrogate */
+ -          result = sourceExhausted;
+ -          break;
+--        }
+++          target[0] = static_cast<unsigned char> (0xC0 | (codepoint >> 6));
+++          target[1] = static_cast<unsigned char> (0x80 | (codepoint & 0x3F));
+++          return 2;
++         }
+ -      }
+ -      else if (flags == strictConversion)
+ -      {
+ -        /* UTF-16 surrogate values are illegal in UTF-32 */
+ -        if (ch >= UNI_SUR_LOW_START && ch <= UNI_SUR_LOW_END)
+--        {
+++
+++      if (codepoint <= 0xFFFF)
++         {
+ -          --source; /* return to the illegal value itself */
+ -          result = sourceIllegal;
+ -          break;
+--        }
+++          target[0] = static_cast<unsigned char> (0xE0 | (codepoint >> 12));
+++          target[1] = static_cast<unsigned char> (0x80 | ((codepoint >> 6) & 0x3F));
+++          target[2] = static_cast<unsigned char> (0x80 | (codepoint & 0x3F));
+++          return 3;
++         }
+ -      }
+ -
+ -      if (target >= targetEnd)
+@@ -222,26 +287,64 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -        result = targetExhausted;
+ -        break;
+ -      }
+--
++ 
+ -      *target++ = ch;
+--    }
+--
+++      target[0] = static_cast<unsigned char> (0xF0 | (codepoint >> 18));
+++      target[1] = static_cast<unsigned char> (0x80 | ((codepoint >> 12) & 0x3F));
+++      target[2] = static_cast<unsigned char> (0x80 | ((codepoint >> 6) & 0x3F));
+++      target[3] = static_cast<unsigned char> (0x80 | (codepoint & 0x3F));
+++      return 4;
++     }
++ 
+ -    *sourceStart = source;
+ -    *targetStart = target;
+ -#ifdef CVTUTF_DEBUG
+ -
+ -    if (result == sourceIllegal)
+--    {
+++    bool decodeUtf16Unit (const wchar_t *source,
+++                          const wchar_t *sourceEnd,
+++                          unsigned int *codepoint,
+++                          unsigned int *consumed,
+++                          ConversionFlags flags,
+++                          ConversionResult *result)
++     {
+ -      fprintf (stderr, "ConvertUTF16toUTF32 illegal seq 0x%04x,%04x\n", ch, ch2);
+ -      fflush (stderr);
+ -    }
+--
+++      unsigned int first = static_cast<unsigned int> (*source);
++ 
+ -#endif
+ -    return result;
+ -  }
+--
+++      if (isHighSurrogate (first))
+++        {
+++          if (source + 1 < sourceEnd)
+++            {
+++              unsigned int second = static_cast<unsigned int> (source[1]);
+++              if (isLowSurrogate (second))
+++                {
+++                  *codepoint = 0x10000
+++                               + ((first - kSurrogateHighFirst) << 10)
+++                               + (second - kSurrogateLowFirst);
+++                  *consumed = 2;
+++                  *result = conversionOK;
+++                  return true;
+++                }
+++            }
++ 
+ -  /* --------------------------------------------------------------------- */
+--
+++          if (flags == strictConversion)
+++            {
+++              *result = sourceIllegal;
+++              return false;
+++            }
+++
+++          *codepoint = kReplacementChar;
+++          *consumed = 1;
+++          *result = conversionOK;
+++          return true;
+++        }
++ 
+ -  /*
+ -  * Index into the table below with the first byte of a UTF-8 sequence to
+ -  * get the number of trailing bytes that are supposed to follow it.
+@@ -292,12 +395,41 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -  /* --------------------------------------------------------------------- */
+ -
+ -  ConversionResult ConvertUTF16toUTF8 (const wchar_t **sourceStart, const wchar_t *sourceEnd, unsigned char **targetStart, unsigned char *targetEnd, ConversionFlags flags)
+--  {
+--    ConversionResult result = conversionOK;
+++      if (isLowSurrogate (first) || first > kMaxLegalCodePoint)
+++        {
+++          if (flags == strictConversion)
+++            {
+++              *result = sourceIllegal;
+++              return false;
+++            }
+++
+++          *codepoint = kReplacementChar;
+++          *consumed = 1;
+++          *result = conversionOK;
+++          return true;
+++        }
+++
+++      *codepoint = first;
+++      *consumed = 1;
+++      *result = conversionOK;
+++      return true;
+++    }
+++  }
+++
+++  ConversionResult ConvertUTF8toUTF16 (const unsigned char **sourceStart,
+++                                        const unsigned char *sourceEnd,
+++                                        wchar_t **targetStart,
+++                                        wchar_t *targetEnd,
+++                                        ConversionFlags flags)
++   {
+++    (void) flags;
+++    const unsigned char *source = *sourceStart;
+++    wchar_t *target = *targetStart;
++     ConversionResult result = conversionOK;
+ -    const wchar_t *source = *sourceStart;
+ -    unsigned char *target = *targetStart;
+--
+--    while (source < sourceEnd)
++ 
++     while (source < sourceEnd)
+ -    {
+ -      unsigned int ch;
+ -      unsigned short bytesToWrite = 0;
+@@ -308,25 +440,33 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -
+ -      /* If we have a surrogate pair, convert to UTF32 first. */
+ -      if (ch >= UNI_SUR_HIGH_START && ch <= UNI_SUR_HIGH_END)
+--      {
++       {
+ -        /* If the 16 bits following the high surrogate are in the source buffer... */
+ -        if (source < sourceEnd)
+ -        {
+ -          unsigned int ch2 = *source;
+--
+++        unsigned int codepoint = 0;
+++        unsigned int length = 0;
+++        Utf8DecodeResult decoded = decodeUtf8 (source, sourceEnd, &codepoint, &length);
++ 
+ -          /* If it's a low surrogate, convert to UTF32. */
+ -          if (ch2 >= UNI_SUR_LOW_START && ch2 <= UNI_SUR_LOW_END)
+--          {
+++        if (decoded == utf8Truncated)
++           {
+ -            ch = ( (ch - UNI_SUR_HIGH_START) << halfShift)
+ -                 + (ch2 - UNI_SUR_LOW_START) + halfBase;
+ -            ++source;
+--          }
+++            result = sourceExhausted;
+++            break;
++           }
+ -          else if (flags == strictConversion)     /* it's an unpaired high surrogate */
+--          {
+++
+++        if (decoded == utf8Invalid)
++           {
+ -            --source; /* return to the illegal value itself */
+--            result = sourceIllegal;
+--            break;
+--          }
++             result = sourceIllegal;
++             break;
++           }
+ -        }
+ -        else     /* We don't have the 16 bits following the high surrogate. */
+ -        {
+@@ -345,7 +485,7 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -          break;
+ -        }
+ -      }
+--
++ 
+ -      /* Figure out how many bytes the result will require */
+ -      if (ch < (unsigned int) 0x80)
+ -      {
+@@ -370,7 +510,14 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -      }
+ -
+ -      target += bytesToWrite;
+--
+++        if (codepoint <= 0xFFFF)
+++          {
+++            if (target >= targetEnd)
+++              {
+++                result = targetExhausted;
+++                break;
+++              }
++ 
+ -      if (target > targetEnd)
+ -      {
+ -        source = oldSource; /* Back up source pointer! */
+@@ -378,7 +525,21 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -        result = targetExhausted;
+ -        break;
+ -      }
+--
+++            *target++ = static_cast<wchar_t> (codepoint);
+++          }
+++        else
+++          {
+++            if (target + 1 >= targetEnd)
+++              {
+++                result = targetExhausted;
+++                break;
+++              }
+++
+++            const unsigned int value = codepoint - 0x10000;
+++            *target++ = static_cast<wchar_t> (kSurrogateHighFirst + (value >> 10));
+++            *target++ = static_cast<wchar_t> (kSurrogateLowFirst + (value & 0x3FF));
+++          }
++ 
+ -      switch (bytesToWrite)   /* note: everything falls through. */
+ -      {
+ -        case 4:
+@@ -395,16 +556,17 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -          [[gnu::fallthrough]];
+ -        case 1:
+ -          *--target =  (unsigned char) (ch | firstByteMark[bytesToWrite]);
+--      }
+--
+++        source += length;
++       }
++ 
+ -      target += bytesToWrite;
+ -    }
+ -
+--    *sourceStart = source;
+--    *targetStart = target;
+--    return result;
+--  }
+--
++     *sourceStart = source;
++     *targetStart = target;
++     return result;
++   }
++ 
+ -  /* --------------------------------------------------------------------- */
+ -
+ -  /*
+@@ -419,7 +581,12 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -  */
+ -
+ -  static bool isLegalUTF8 (const unsigned char *source, int length)
+--  {
+++  ConversionResult ConvertUTF16toUTF8 (const wchar_t **sourceStart,
+++                                        const wchar_t *sourceEnd,
+++                                        unsigned char **targetStart,
+++                                        unsigned char *targetEnd,
+++                                        ConversionFlags flags)
++   {
+ -    unsigned char a;
+ -    const unsigned char *srcptr = source + length;
+ -
+@@ -457,34 +624,56 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -
+ -            break;
+ -          case 0xF0:
+--
+++    const wchar_t *source = *sourceStart;
+++    unsigned char *target = *targetStart;
+++    ConversionResult result = conversionOK;
++ 
+ -            if (a < 0x90) return false;
+--
+++    while (source < sourceEnd)
+++      {
+++        unsigned int codepoint = 0;
+++        unsigned int consumed = 0;
++ 
+ -            break;
+ -          case 0xF4:
+--
+++        if (!decodeUtf16Unit (source, sourceEnd, &codepoint, &consumed, flags, &result))
+++          break;
++ 
+ -            if (a > 0x8F) return false;
+--
+--            break;
+++        unsigned char encoded[4];
+++        const unsigned int bytes = encodeUtf8 (codepoint, encoded);
++ 
+++        if (static_cast<unsigned int> (targetEnd - target) < bytes)
+++          {
+++            result = targetExhausted;
++             break;
+ -          default:
+ -
+ -            if (a < 0x80) return false;
+ -        }
+ -
+ -        [[gnu::fallthrough]];
+--
+++          }
++ 
+ -      case 1:
+ -        if (*source >= 0x80 && *source < 0xC2)
+ -          return false;
+--
+++        for (unsigned int i = 0; i < bytes; ++i)
+++          *target++ = encoded[i];
++ 
+ -      [[gnu::fallthrough]];
+ -    }
+ -
+ -    if (*source > 0xF4) return false;
+--
+++        source += consumed;
+++      }
++ 
+ -    return true;
+--  }
+--
+++    *sourceStart = source;
+++    *targetStart = target;
+++    return result;
++   }
++ 
+ -  /* --------------------------------------------------------------------- */
+ -
+ -  /*
+@@ -493,7 +682,12 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -  */
+ -
+ -  bool isLegalUTF8Sequence (const unsigned char *source, const unsigned char *sourceEnd)
+--  {
+++  ConversionResult ConvertUTF8toUTF32 (const unsigned char **sourceStart,
+++                                        const unsigned char *sourceEnd,
+++                                        unsigned int **targetStart,
+++                                        unsigned int *targetEnd,
+++                                        ConversionFlags flags)
++   {
+ -    int length;
+ -
+ -    if (source == sourceEnd)
+@@ -504,34 +698,69 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -    while (true)
+ -    {
+ -      length = trailingBytesForUTF8[*source] + 1;
+--
+++    (void) flags;
+++    const unsigned char *source = *sourceStart;
+++    unsigned int *target = *targetStart;
+++    ConversionResult result = conversionOK;
++ 
+ -      if (source + length > sourceEnd)
+--      {
+++    while (source < sourceEnd)
++       {
+ -        return false;
+ -      }
+--
+++        unsigned int codepoint = 0;
+++        unsigned int length = 0;
+++        Utf8DecodeResult decoded = decodeUtf8 (source, sourceEnd, &codepoint, &length);
++ 
+ -      if (!isLegalUTF8 (source, length) )
+ -      {
+ -        return false;
+ -      }
+--
+++        if (decoded == utf8Truncated)
+++          {
+++            result = sourceExhausted;
+++            break;
+++          }
++ 
+ -      source += length;
+--
+++        if (decoded == utf8Invalid)
+++          {
+++            result = sourceIllegal;
+++            break;
+++          }
++ 
+ -      if (source >= sourceEnd)
+ -      {
+ -        return true;
+--      }
+++        if (target >= targetEnd)
+++          {
+++            result = targetExhausted;
+++            break;
+++          }
+++
+++        *target++ = codepoint;
+++        source += length;
++       }
+ -    }
+ -    return true;
+--  }
+--
+++
+++    *sourceStart = source;
+++    *targetStart = target;
+++    return result;
++   }
++ 
+ -  /**
+ -  * This is a variation of isLegalUTF8Sequence() that behaves like g_utf8_validate().
+ -  * In addition to knowing if the sequence is legal, it also tells you the last good character.
+ -  */
+ -  bool
+ -  tr_utf8_validate ( const char *str, int max_len, const char **end )
+--  {
+++  ConversionResult ConvertUTF32toUTF8 (const unsigned int **sourceStart,
+++                                        const unsigned int *sourceEnd,
+++                                        unsigned char **targetStart,
+++                                        unsigned char *targetEnd,
+++                                        ConversionFlags flags)
++   {
+ -    const unsigned char *source = (const unsigned char *) str;
+ -    const unsigned char *sourceEnd;
+ -
+@@ -554,53 +783,87 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -    for ( ;; )
+ -    {
+ -      const int length = trailingBytesForUTF8[*source] + 1;
+--
+++    const unsigned int *source = *sourceStart;
+++    unsigned char *target = *targetStart;
+++    ConversionResult result = conversionOK;
++ 
+ -      if (source + length > sourceEnd)
+--      {
+++    while (source < sourceEnd)
++       {
+ -        if ( end != NULL )
+ -          *end = (const char *) source;
+--
+++        unsigned int codepoint = *source;
++ 
+ -        return false;
+ -      }
+--
+++        if (codepoint > kMaxLegalCodePoint || isSurrogate (codepoint))
+++          {
+++            if (flags == strictConversion)
+++              {
+++                result = sourceIllegal;
+++                break;
+++              }
++ 
+ -      if (!isLegalUTF8 (source, length) )
+ -      {
+ -        if ( end != NULL )
+ -          *end = (const char *) source;
+--
+++            codepoint = kReplacementChar;
+++          }
++ 
+ -        return false;
+ -      }
+--
+++        unsigned char encoded[4];
+++        const unsigned int bytes = encodeUtf8 (codepoint, encoded);
++ 
+ -      source += length;
+--
+++        if (static_cast<unsigned int> (targetEnd - target) < bytes)
+++          {
+++            result = targetExhausted;
+++            break;
+++          }
++ 
+ -      if (source >= sourceEnd)
+ -      {
+ -        if ( end != NULL )
+ -          *end = (const char *) source;
+--
+++        for (unsigned int i = 0; i < bytes; ++i)
+++          *target++ = encoded[i];
++ 
+ -        return true;
+--      }
+++        ++source;
++       }
+ -    }
+--
++ 
+ -    return true;
+--  }
+--
+++    *sourceStart = source;
+++    *targetStart = target;
+++    return result;
++   }
++ 
+ -
+ -  /* --------------------------------------------------------------------- */
+ -
+ -  ConversionResult ConvertUTF8toUTF16 (const unsigned char **sourceStart, const unsigned char *sourceEnd, wchar_t **targetStart, wchar_t *targetEnd, ConversionFlags flags)
+--  {
+--    ConversionResult result = conversionOK;
+++  ConversionResult ConvertUTF16toUTF32 (const wchar_t **sourceStart,
+++                                        const wchar_t *sourceEnd,
+++                                        unsigned int **targetStart,
+++                                        unsigned int *targetEnd,
+++                                        ConversionFlags flags)
++   {
+++    const wchar_t *source = *sourceStart;
+++    unsigned int *target = *targetStart;
++     ConversionResult result = conversionOK;
+ -    const unsigned char *source = *sourceStart;
+ -    wchar_t *target = *targetStart;
+--
+--    while (source < sourceEnd)
++ 
++     while (source < sourceEnd)
+ -    {
+ -      unsigned int ch = 0;
+ -      unsigned short extraBytesToRead = trailingBytesForUTF8[*source];
+ -
+ -      if (source + extraBytesToRead >= sourceEnd)
+--      {
++       {
+ -        result = sourceExhausted;
+ -        break;
+ -      }
+@@ -611,7 +874,9 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -        result = sourceIllegal;
+ -        break;
+ -      }
+--
+++        unsigned int codepoint = 0;
+++        unsigned int consumed = 0;
++ 
+ -      /*
+ -       * The cases all fall through. See "Note A" below.
+ -       */
+@@ -649,18 +914,22 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -        result = targetExhausted;
+ -        break;
+ -      }
+--
+++        if (!decodeUtf16Unit (source, sourceEnd, &codepoint, &consumed, flags, &result))
+++          break;
++ 
+ -      if (ch <= UNI_MAX_BMP)   /* Target is a character <= 0xFFFF */
+ -      {
+ -        /* UTF-16 surrogate values are illegal in UTF-32 */
+ -        if (ch >= UNI_SUR_HIGH_START && ch <= UNI_SUR_LOW_END)
+ -        {
+ -          if (flags == strictConversion)
+--          {
+++        if (target >= targetEnd)
++           {
+ -            source -= (extraBytesToRead + 1); /* return to the illegal value itself */
+ -            result = sourceIllegal;
+--            break;
+--          }
+++            result = targetExhausted;
++             break;
++           }
+ -          else
+ -          {
+ -            *target++ = UNI_REPLACEMENT_CHAR;
+@@ -693,29 +962,38 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -          result = targetExhausted;
+ -          break;
+ -        }
+--
++ 
+ -        ch -= halfBase;
+ -        *target++ = (wchar_t) ( (ch >> halfShift) + UNI_SUR_HIGH_START);
+ -        *target++ = (wchar_t) ( (ch & halfMask) + UNI_SUR_LOW_START);
+--      }
+++        *target++ = codepoint;
+++        source += consumed;
++       }
+ -    }
+--
+--    *sourceStart = source;
+--    *targetStart = target;
+--    return result;
+--  }
+--
++ 
++     *sourceStart = source;
++     *targetStart = target;
++     return result;
++   }
++ 
+ -  /* --------------------------------------------------------------------- */
+ -
+ -  ConversionResult ConvertUTF32toUTF8 (
+ -    const unsigned int **sourceStart, const unsigned int *sourceEnd,
+ -    unsigned char **targetStart, unsigned char *targetEnd, ConversionFlags flags)
+--  {
+++  ConversionResult ConvertUTF32toUTF16 (const unsigned int **sourceStart,
+++                                        const unsigned int *sourceEnd,
+++                                        wchar_t **targetStart,
+++                                        wchar_t *targetEnd,
+++                                        ConversionFlags flags)
++   {
+ -    ConversionResult result = conversionOK;
+--    const unsigned int *source = *sourceStart;
++     const unsigned int *source = *sourceStart;
+ -    unsigned char *target = *targetStart;
+--
+--    while (source < sourceEnd)
+++    wchar_t *target = *targetStart;
+++    ConversionResult result = conversionOK;
++ 
++     while (source < sourceEnd)
+ -    {
+ -      unsigned int ch;
+ -      unsigned short bytesToWrite = 0;
+@@ -724,7 +1002,7 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -      ch = *source++;
+ -
+ -      if (flags == strictConversion )
+--      {
++       {
+ -        /* UTF-16 surrogate values are illegal in UTF-32 */
+ -        if (ch >= UNI_SUR_HIGH_START && ch <= UNI_SUR_LOW_END)
+ -        {
+@@ -733,7 +1011,8 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -          break;
+ -        }
+ -      }
+--
+++        unsigned int codepoint = *source;
++ 
+ -      /*
+ -       * Figure out how many bytes the result will require. Turn any
+ -       * illegally large UTF32 things (> Plane 17) into replacement chars.
+@@ -760,9 +1039,18 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -        ch = UNI_REPLACEMENT_CHAR;
+ -        result = sourceIllegal;
+ -      }
+--
+++        if (codepoint > kMaxLegalCodePoint || isSurrogate (codepoint))
+++          {
+++            if (flags == strictConversion)
+++              {
+++                result = sourceIllegal;
+++                break;
+++              }
++ 
+ -      target += bytesToWrite;
+--
+++            codepoint = kReplacementChar;
+++          }
++ 
+ -      if (target > targetEnd)
+ -      {
+ -        --source; /* Back up source pointer! */
+@@ -770,7 +1058,14 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -        result = targetExhausted;
+ -        break;
+ -      }
+--
+++        if (codepoint <= 0xFFFF)
+++          {
+++            if (target >= targetEnd)
+++              {
+++                result = targetExhausted;
+++                break;
+++              }
++ 
+ -      switch (bytesToWrite)   /* note: everything falls through. */
+ -      {
+ -        case 4:
+@@ -788,43 +1083,66 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -        case 1:
+ -          *--target = (unsigned char) (ch | firstByteMark[bytesToWrite]);
+ -      }
+--
+++            *target++ = static_cast<wchar_t> (codepoint);
+++          }
+++        else
+++          {
+++            if (target + 1 >= targetEnd)
+++              {
+++                result = targetExhausted;
+++                break;
+++              }
+++
+++            const unsigned int value = codepoint - 0x10000;
+++            *target++ = static_cast<wchar_t> (kSurrogateHighFirst + (value >> 10));
+++            *target++ = static_cast<wchar_t> (kSurrogateLowFirst + (value & 0x3FF));
+++          }
++ 
+ -      target += bytesToWrite;
+ -    }
+--
+--    *sourceStart = source;
+--    *targetStart = target;
+--    return result;
+--  }
+--
+++        ++source;
+++      }
++ 
++     *sourceStart = source;
++     *targetStart = target;
++     return result;
++   }
++ 
+ -  /* --------------------------------------------------------------------- */
+ -
+ -  ConversionResult ConvertUTF8toUTF32 (
+ -    const unsigned char **sourceStart, const unsigned char *sourceEnd,
+ -    unsigned int **targetStart, unsigned int *targetEnd, ConversionFlags flags)
+--  {
+++  bool isLegalUTF8Sequence (const unsigned char *source,
+++                            const unsigned char *sourceEnd)
++   {
+ -    ConversionResult result = conversionOK;
+ -    const unsigned char *source = *sourceStart;
+ -    unsigned int *target = *targetStart;
+ -
+--    while (source < sourceEnd)
++     while (source < sourceEnd)
+ -    {
+ -      unsigned int ch = 0;
+ -      unsigned short extraBytesToRead = trailingBytesForUTF8[*source];
+ -
+ -      if (source + extraBytesToRead >= sourceEnd)
+--      {
++       {
+ -        result = sourceExhausted;
+ -        break;
+ -      }
+--
+++        unsigned int codepoint = 0;
+++        unsigned int length = 0;
+++        Utf8DecodeResult decoded = decodeUtf8 (source, sourceEnd, &codepoint, &length);
++ 
+ -      /* Do this check whether lenient or strict */
+ -      if (! isLegalUTF8 (source, extraBytesToRead + 1) )
+ -      {
+ -        result = sourceIllegal;
+ -        break;
+ -      }
+--
+++        if (decoded != utf8Decoded)
+++          return false;
++ 
+ -      /*
+ -       * The cases all fall through. See "Note A" below.
+ -       */
+@@ -852,19 +1170,34 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -          [[gnu::fallthrough]];
+ -        case 0:
+ -          ch += *source++;
+--      }
+--
+++        source += length;
++       }
++ 
+ -      ch -= offsetsFromUTF8[extraBytesToRead];
+--
+++    return true;
+++  }
++ 
+ -      if (target >= targetEnd)
+--      {
+++  bool tr_utf8_validate (const char *str, int max_len, const char **end)
+++  {
+++    if (!str)
++       {
+ -        source -= (extraBytesToRead + 1); /* Back up the source pointer! */
+ -        result = targetExhausted;
+ -        break;
+--      }
+--
+++        if (end)
+++          *end = str;
+++        return false;
++       }
++ 
+ -      if (ch <= UNI_MAX_LEGAL_UTF32)
+--      {
+++    const unsigned char *source = reinterpret_cast<const unsigned char *> (str);
+++    const unsigned char *sourceEnd = max_len < 0
+++      ? source + std::strlen (str)
+++      : source + max_len;
+++
+++    while (source < sourceEnd)
++       {
+ -        /*
+ -         * UTF-16 surrogate values are illegal in UTF-32, and anything
+ -         * over Plane 17 (> 0x10FFFF) is illegal.
+@@ -878,9 +1211,17 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -            break;
+ -          }
+ -          else
+--          {
+++        unsigned int codepoint = 0;
+++        unsigned int length = 0;
+++        Utf8DecodeResult decoded = decodeUtf8 (source, sourceEnd, &codepoint, &length);
+++
+++        if (decoded != utf8Decoded)
++           {
+ -            *target++ = UNI_REPLACEMENT_CHAR;
+--          }
+++            if (end)
+++              *end = reinterpret_cast<const char *> (source);
+++            return false;
++           }
+ -        }
+ -        else
+ -        {
+@@ -898,7 +1239,7 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -    *targetStart = target;
+ -    return result;
+ -  }
+--
++ 
+ -  /* ---------------------------------------------------------------------
+ -
+ -  Note A.
+@@ -913,198 +1254,122 @@ Index: nux/NuxCore/Character/NUni.cpp
+ -              if (tmpBytesToRead) ch <<= 6;
+ -              [[gnu::fallthrough]];
+ -          } while (tmpBytesToRead > 0);
+--      }
+++        source += length;
++       }
+ -  In UTF-8 writing code, the switches on "bytesToWrite" are
+ -  similarly unrolled loops.
+--
++ 
+ -  --------------------------------------------------------------------- */
+--
+--}
+-Index: nux/NuxCore/Character/icu_conversions.cpp
+-===================================================================
+---- /dev/null
+-+++ nux/NuxCore/Character/icu_conversions.cpp
+-@@ -0,0 +1,149 @@
+-+#include <unicode/utypes.h>
+-+#include <unicode/ucnv.h>
+-+#include "NUni.h"
+-+
+-+
+-+/*
+-+ * Performs conversion between wanted charsets using ICU library.
+-+ */
+-+nux::ConversionResult convert(
+-+	const char *source_charset_name,
+-+	const char *target_charset_name,
+-+	const unsigned char **source_start,
+-+	const unsigned char *source_end,
+-+	char **target_start,
+-+	unsigned int *target_end
+-+)
+-+{
+-+	UErrorCode error_code = U_ZERO_ERROR;
+-+
+-+	uint32_t source_length = source_end - *source_start + 1;
+-+
+-+	uint32_t target_length = target_end - (unsigned int*) *target_start + 1;
+++    if (end)
+++      *end = reinterpret_cast<const char *> (source);
+ +
+-+	ucnv_convert(
+-+		 target_charset_name,
+-+		 source_charset_name,
+-+		 (char *) *target_start,
+-+		 target_length,
+-+		 (const char *) *source_start,
+-+		 source_length,
+-+		 &error_code
+-+	);
+-+
+-+	if(!U_FAILURE(error_code))
+-+	{
+-+		return nux::ConversionResult::conversionOK;
+-+	}
+-+	else
+-+	{
+-+		return nux::ConversionResult::sourceIllegal;
+-+	}
+-+}
+-+
+-+nux::ConversionResult nux::ConvertUTF8toUTF16 (
+-+	const unsigned char **sourceStart,
+-+	const unsigned char *sourceEnd,
+-+	wchar_t **targetStart,
+-+	wchar_t *targetEnd,
+-+	nux::ConversionFlags flags
+-+) {
+-+	return convert(
+-+		"utf8",
+-+		"utf16",
+-+		sourceStart,
+-+		sourceEnd,
+-+		(char**) targetStart,
+-+		(unsigned int*) targetEnd
+-+	);
+-+}
+-+
+-+nux::ConversionResult nux::ConvertUTF16toUTF8 (
+-+        const wchar_t **sourceStart,
+-+        const wchar_t *sourceEnd,
+-+	unsigned char **targetStart,
+-+	unsigned char *targetEnd,
+-+	nux::ConversionFlags flags
+-+)
+-+{
+-+	return convert(
+-+		"utf16",
+-+		"utf8",
+-+		(const unsigned char**) sourceStart,
+-+		(const unsigned char*) sourceEnd,
+-+		(char**) targetStart,
+-+		(unsigned int*) targetEnd
+-+	);
+-+}
+-+
+-+nux::ConversionResult nux::ConvertUTF8toUTF32 (
+-+	const unsigned char **sourceStart,
+-+	const unsigned char *sourceEnd,
+-+	unsigned int **targetStart,
+-+	unsigned int *targetEnd,
+-+	nux::ConversionFlags flags
+-+)
+-+{
+-+	return convert(
+-+		"utf8",
+-+		"utf32",
+-+		sourceStart,
+-+		sourceEnd,
+-+		(char**) targetStart,
+-+		targetEnd
+-+	);
+-+}
+-+
+-+nux::ConversionResult nux::ConvertUTF32toUTF8 (
+-+	const unsigned int **sourceStart,
+-+	const unsigned int *sourceEnd,
+-+	unsigned char **targetStart,
+-+	unsigned char *targetEnd,
+-+	nux::ConversionFlags flags
+-+)
+-+{
+-+	return convert(
+-+		"utf32",
+-+		"utf8",
+-+		(const unsigned char**) sourceStart,
+-+		(const unsigned char*) sourceEnd,
+-+		(char**) targetStart,
+-+		(unsigned int*) targetEnd
+-+	);
+-+}
+-+
+-+nux::ConversionResult nux::ConvertUTF16toUTF32 (
+-+	const wchar_t **sourceStart,
+-+	const wchar_t *sourceEnd,
+-+	unsigned int **targetStart,
+-+	unsigned int *targetEnd,
+-+	nux::ConversionFlags flags
+-+)
+-+{
+-+	return convert(
+-+		"utf16",
+-+		"utf32",
+-+		(const unsigned char**) sourceStart,
+-+		(const unsigned char*) sourceEnd,
+-+		(char**) targetStart,
+-+		targetEnd
+-+	);
+-+}
+-+
+-+nux::ConversionResult nux::ConvertUTF32toUTF16 (
+-+	const unsigned int **sourceStart,
+-+	const unsigned int *sourceEnd,
+-+	wchar_t **targetStart,
+-+	wchar_t *targetEnd,
+-+	nux::ConversionFlags flags
+-+)
+-+{
+-+	return convert(
+-+		"utf32",
+-+		"utf16",
+-+		(const unsigned char**) sourceStart,
+-+		(const unsigned char*) sourceEnd,
+-+		(char**) targetStart,
+-+		(unsigned int*) targetEnd
+-+	);
+-+}
+-Index: nux/NuxCore/Makefile.am
+-===================================================================
+---- nux.orig/NuxCore/Makefile.am
+-+++ nux/NuxCore/Makefile.am
+-@@ -20,7 +20,7 @@ libnux_core_@NUX_API_VERSION@_la_CPPFLAG
+-   $(COVERAGE_CFLAGS)
+- 
+- libnux_core_@NUX_API_VERSION@_la_LIBADD = \
+--  $(NUX_CORE_LIBS) -lpthread
+-+  $(NUX_CORE_LIBS) -lpthread -licuuc
+- 
+- libnux_core_@NUX_API_VERSION@_la_LDFLAGS = \
+-   $(NUX_LT_LDFLAGS) \
+-@@ -43,7 +43,7 @@ source_cpp = \
+-   Exception.cpp \
+-   Memory.cpp \
+-   Character/NUTF.cpp \
+--  Character/NUni.cpp \
+-+  Character/icu_conversions.cpp \
+-   Character/NUnicode.cpp \
+-   Color.cpp \
+-   ColorPrivate.cpp \
+-Index: nux/configure.ac
+-===================================================================
+---- nux.orig/configure.ac
+-+++ nux/configure.ac
+-@@ -171,6 +171,7 @@ PKG_CHECK_MODULES(NUX_CORE,
+-                   gthread-2.0
+-                   sigc++-2.0
+-                   gio-2.0
+-+                  icu-uc
+-                   )
+- AC_SUBST(NUX_CORE_CFLAGS)
+- AC_SUBST(NUX_CORE_LIBS)
+++    return true;
+++  }
++ 
++ }
++diff --git a/NuxCore/Character/NUni.h b/NuxCore/Character/NUni.h
++index 4604e33..07f20d3 100644
++--- a/NuxCore/Character/NUni.h
+++++ b/NuxCore/Character/NUni.h
++@@ -23,101 +23,6 @@
++ #ifndef NUNI_H
++ #define NUNI_H
++ 
++-/*
++- * Copyright 2001-2004 Unicode, Inc.
++- *
++- * Disclaimer
++- *
++- * This source code is provided as is by Unicode, Inc. No claims are
++- * made as to fitness for any particular purpose. No warranties of any
++- * kind are expressed or implied. The recipient agrees to determine
++- * applicability of information provided. If this file has been
++- * purchased on magnetic or optical media from Unicode, Inc., the
++- * sole remedy for any claim will be exchange of defective media
++- * within 90 days of receipt.
++- *
++- * Limitations on Rights to Redistribute This Code
++- *
++- * Unicode, Inc. hereby grants the right to freely use the information
++- * supplied in this file in the creation of products supporting the
++- * Unicode Standard, and to make copies of this file in any form
++- * for internal or external distribution as long as this notice
++- * remains attached.
++- */
++-
++-/* ---------------------------------------------------------------------
++-
++-    Conversions between UTF32, UTF-16, and UTF-8.  Header file.
++-
++-    Several funtions are included here, forming a complete set of
++-    conversions between the three formats.  UTF-7 is not included
++-    here, but is handled in a separate source file.
++-
++-    Each of these routines takes pointers to input buffers and output
++-    buffers.  The input buffers are const.
++-
++-    Each routine converts the text between *sourceStart and sourceEnd,
++-    putting the result into the buffer between *targetStart and
++-    targetEnd. Note: the end pointers are *after* the last item: e.g.
++-    *(sourceEnd - 1) is the last item.
++-
++-    The return result indicates whether the conversion was successful,
++-    and if not, whether the problem was in the source or target buffers.
++-    (Only the first encountered problem is indicated.)
++-
++-    After the conversion, *sourceStart and *targetStart are both
++-    updated to point to the end of last text successfully converted in
++-    the respective buffers.
++-
++-    Input parameters:
++-        sourceStart - pointer to a pointer to the source buffer.
++-                The contents of this are modified on return so that
++-                it points at the next thing to be converted.
++-        targetStart - similarly, pointer to pointer to the target buffer.
++-        sourceEnd, targetEnd - respectively pointers to the ends of the
++-                two buffers, for overflow checking only.
++-
++-    These conversion functions take a ConversionFlags argument. When this
++-    flag is set to strict, both irregular sequences and isolated surrogates
++-    will cause an error.  When the flag is set to lenient, both irregular
++-    sequences and isolated surrogates are converted.
++-
++-    Whether the flag is strict or lenient, all illegal sequences will cause
++-    an error return. This includes sequences such as: <F4 90 80 80>, <C0 80>,
++-    or <A0> in UTF-8, and values above 0x10FFFF in UTF-32. Conformant code
++-    must check for illegal sequences.
++-
++-    When the flag is set to lenient, characters over 0x10FFFF are converted
++-    to the replacement character; otherwise (when the flag is set to strict)
++-    they constitute an error.
++-
++-    Output parameters:
++-        The value "sourceIllegal" is returned from some routines if the input
++-        sequence is malformed.  When "sourceIllegal" is returned, the source
++-        value will point to the illegal value that caused the problem. E.g.,
++-        in UTF-8 when a sequence is malformed, it points to the start of the
++-        malformed sequence.
++-
++-    Author: Mark E. Davis, 1994.
++-    Rev History: Rick McGowan, fixes & updates May 2001.
++-                 Fixes & updates, Sept 2001.
++-
++------------------------------------------------------------------------- */
++-
++-/* ---------------------------------------------------------------------
++-    The following 4 definitions are compiler-specific.
++-    The C standard does not guarantee that wchar_t has at least
++-    16 bits, so wchar_t is no less portable than unsigned short!
++-    All should be unsigned values to avoid sign extension during
++-    bit mask & shift operations.
++------------------------------------------------------------------------- */
++-
++-//typedef unsigned long   unsigned int;  /* at least 32 bits */
++-//typedef unsigned short  wchar_t;  /* at least 16 bits */
++-//typedef unsigned char   unsigned char;   /* typically 8 bits */
++-//typedef unsigned char   Boolean; /* 0 or 1 */
++-
++-
++ namespace nux
++ {
++ 

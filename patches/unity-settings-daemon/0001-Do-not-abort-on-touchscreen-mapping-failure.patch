@@ -1,0 +1,37 @@
+diff --git a/plugins/xrandr/gsd-xrandr-manager.c b/plugins/xrandr/gsd-xrandr-manager.c
+index e3eb7bb..33750f0 100644
+--- a/plugins/xrandr/gsd-xrandr-manager.c
++++ b/plugins/xrandr/gsd-xrandr-manager.c
+@@ -2262,7 +2262,7 @@ map_touch_to_output (GsdXrandrManager *manager, GsdRROutputInfo *output)
+ {
+         TouchMappingPrivate *mapping_data = NULL;
+         gchar *command_str = NULL;
+-        GError **error = NULL;
++        GError *error = NULL;
+         gboolean success = FALSE;
+         gchar **command = NULL;
+ 
+@@ -2306,7 +2306,7 @@ map_touch_to_output (GsdXrandrManager *manager, GsdRROutputInfo *output)
+                                          NULL,
+                                          NULL,
+                                          &(mapping_data->mapping_pid),
+-                                         error);
++                                         &error);
+                 g_strfreev (command);
+ 
+                 if (success) {
+@@ -2327,10 +2327,10 @@ map_touch_to_output (GsdXrandrManager *manager, GsdRROutputInfo *output)
+                         g_debug ("Retry id: %d", mapping_data->mapping_retry_id);
+                 }
+                 else {
+-                        g_error ("Touchscreen mapping failed");
+-                        if (error != NULL)
+-                                g_error ("%s", (*error)->message);
+-                        g_clear_error (error);
++                        /* A failed xinput call must not abort the whole daemon. */
++                        g_warning ("Touchscreen mapping failed: %s",
++                                   error != NULL ? error->message : "unknown error");
++                        g_clear_error (&error);
+ 
+                         /* Free mapping data */
+                         g_slice_free(TouchMappingPrivate, mapping_data);

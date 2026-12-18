@@ -1,0 +1,12 @@
+diff --git a/debian/control b/debian/control
+index a9a3624..66c428e 100644
+--- a/debian/control
++++ b/debian/control
+@@ -16,6 +16,7 @@ Build-Depends: debhelper (>= 9),
+                libindicator3-dev (>= 0.3.91),
+                libcups2-dev,
+                systemd,
++               systemd-dev,
+ Standards-Version: 3.9.2
+ Homepage: https://launchpad.net/indicator-printers
+ # If you aren't a member of ~indicator-applet-developers but need to upload

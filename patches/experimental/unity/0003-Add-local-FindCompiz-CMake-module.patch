@@ -1,0 +1,54 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b9cb847..6048189 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1,6 +1,8 @@
+ project (unity)
+ cmake_minimum_required(VERSION 3.17.0)
+ 
++list (APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
++
+ include (cmake/Documentation.cmake)
+ include (cmake/pch.cmake)
+ include (GNUInstallDirs)
+diff --git a/cmake/FindCompiz.cmake b/cmake/FindCompiz.cmake
+new file mode 100644
+index 0000000..eb6dad8
+--- /dev/null
++++ b/cmake/FindCompiz.cmake
+@@ -0,0 +1,35 @@
++# Fallback FindCompiz module for systems where compiz-dev installs its
++# FindCompiz.cmake only in the CMake module directory of the CMake version
++# used to build Compiz (LP: #2173682). Compiz itself is found through
++# pkg-config and its own CMake modules are in <prefix>/share/compiz/cmake.
++
++find_package (PkgConfig REQUIRED)
++pkg_check_modules (COMPIZ REQUIRED compiz)
++
++if (NOT COMPIZ_PREFIX)
++    execute_process (
++        COMMAND ${PKG_CONFIG_EXECUTABLE} compiz --variable=prefix
++        OUTPUT_VARIABLE COMPIZ_PREFIX
++        OUTPUT_STRIP_TRAILING_WHITESPACE
++    )
++endif ()
++if (NOT COMPIZ_PREFIX)
++    set (COMPIZ_PREFIX ${CMAKE_INSTALL_PREFIX})
++endif ()
++
++find_path (COMPIZ_DEFAULTS_DIR CompizDefaults.cmake
++    PATHS ${COMPIZ_PREFIX}/share/compiz/cmake
++    NO_DEFAULT_PATH
++)
++
++if (COMPIZ_FOUND AND COMPIZ_DEFAULTS_DIR)
++    set (COMPIZ_CMAKE_MODULE_PATH ${COMPIZ_DEFAULTS_DIR})
++    set (CMAKE_MODULE_PATH ${COMPIZ_CMAKE_MODULE_PATH} ${CMAKE_MODULE_PATH})
++    include (CompizDefaults)
++else ()
++    set (COMPIZ_FOUND 0)
++endif ()
++
++if (Compiz_FIND_REQUIRED AND NOT COMPIZ_FOUND)
++    message (FATAL_ERROR "Unable to find Compiz")
++endif ()

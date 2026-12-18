@@ -1,0 +1,276 @@
+diff --git a/debian/control b/debian/control
+index c524fbb..0ca82fe 100644
+--- a/debian/control
++++ b/debian/control
+@@ -23,7 +23,7 @@ Depends: ${misc:Depends},
+          gir1.2-accounts-1.0,
+          gir1.2-dee-1.0 (>= 1.2.5),
+          gir1.2-signon-2.0,
+-         gir1.2-soup-2.4,
++         gir1.2-soup-3.0,
+          gir1.2-unity-7.0 (>= 7),
+          python3-httplib2,
+          python3-oauthlib,
+diff --git a/src/unity_facebook_daemon.py b/src/unity_facebook_daemon.py
+index d821d3f..47dc2d2 100755
+--- a/src/unity_facebook_daemon.py
++++ b/src/unity_facebook_daemon.py
+@@ -31,8 +31,9 @@ from gi.repository import Signon
+ from gi.repository import Dee
+ from gi.repository import Unity
+ from gi.repository import UnityExtras
++import gi
++gi.require_version("Soup", "3.0")
+ from gi.repository import Soup
+-from gi.repository import SoupGNOME
+ 
+ APP_NAME = "unity-lens-photos"
+ LOCAL_PATH = "/usr/share/locale/"
+@@ -135,15 +136,47 @@ class Daemon:
+         """ Define a set of variables used for Soup session management """
+         self._pending = []
+         self._http = []
++        self._cancellable = []
+         for i in range(3):
+             self._pending.append(None)
++            self._cancellable.append(None)
+             self._http.append(self._get_http_session ())
+ 
+ 
+     def _get_http_session (self):
+-        session = Soup.SessionAsync()
+-        session.add_feature_by_type(SoupGNOME.ProxyResolverGNOME)
+-        return session
++        return Soup.Session ()
++
++
++    def _cancel_search (self, i):
++        if self._cancellable[i] is not None:
++            self._cancellable[i].cancel()
++        self._pending[i] = None
++        self._cancellable[i] = None
++
++
++    def _start_search (self, i, url, search_args):
++        self._cancel_search(i)
++        msg = Soup.Message.new("GET", url)
++        cancellable = Gio.Cancellable()
++        self._pending[i] = msg
++        self._cancellable[i] = cancellable
++        self._http[i].send_and_read_async(msg, GLib.PRIORITY_DEFAULT,
++                                          cancellable,
++                                          self._search_finished_cb,
++                                          (i, msg, search_args))
++
++
++    def _search_finished_cb (self, session, result, data):
++        i, msg, search_args = data
++        try:
++            body = session.send_and_read_finish(result)
++        except GLib.Error:
++            body = None
++        if self._pending[i] is not msg:
++            return
++        self._pending[i] = None
++        self._cancellable[i] = None
++        self._search_cb(session, msg, search_args, body)
+ 
+ 
+ ########
+@@ -347,24 +380,9 @@ class Daemon:
+             print ('Facebook : new search %s' % search_string)
+             date = self.check_date_filter (search)
+             i = 0
+-            if search_string:
+-#                    for i in range(1,3):
+-                if self._pending[i] is not None:
+-                    self._http[i].cancel_message(self._pending[i],
+-                                                Soup.KnownStatusCode.CANCELLED)
+-                url = self._url_maker(i, search_string, date)
+-                if url:
+-                    self._pending[i] = Soup.Message.new("GET", url)
+-                    self._http[i].queue_message(self._pending[i],self._search_cb,[search_string, model, i, search])
+-            else:
+-#                    for i in range(3):
+-                if self._pending[i] is not None:
+-                    self._http[i].cancel_message(self._pending[i],
+-                                                Soup.KnownStatusCode.CANCELLED)
+-                url = self._url_maker(i, search_string, date)
+-                if url:
+-                    self._pending[i] = Soup.Message.new("GET", url)
+-                    self._http[i].queue_message(self._pending[i],self._search_cb,[search_string, model, i, search])
++            url = self._url_maker(i, search_string, date)
++            if url:
++                self._start_search(i, url, [search_string, model, i, search])
+ 
+         else:
+             search.emit('finished')
+@@ -442,24 +460,24 @@ class Daemon:
+ # Service answer handling
+ ########
+ 
+-    def _search_cb(self, session, msg, search_args):
++    def _search_cb(self, session, msg, search_args, body=None):
+         """Handle async Soup callback"""
+-        results = self._handle_search_msg(msg, search_args[2])
++        results = self._handle_search_msg(msg, search_args[2], body)
+         self.update_results_model(search_args[0], search_args[1], results, search_args[2], False)
+         search_args[3].emit('finished')
+ 
+ 
+-    def _handle_search_msg(self, msg, cat):
++    def _handle_search_msg(self, msg, cat, body=None):
+         """ Handle response message"""
+         results = []
+-        if msg.status_code != 200:
++        if body is None or msg.get_status() != 200:
+             self._pending[cat] = None
+             print ("Error: Unable to get results from the server")
+-            print ("       %d: %s" % (msg.status_code, msg.reason_phrase))
++            print ("       %d: %s" % (msg.get_status(), msg.get_reason_phrase()))
+         else:
+             self._pending[cat] = None
+             try:
+-                results = json.loads(msg.response_body.data)
++                results = json.loads(body.get_data())
+             except:
+                 pass
+         return results
+diff --git a/src/unity_flickr_daemon.py b/src/unity_flickr_daemon.py
+index 7b3d34c..542ade3 100755
+--- a/src/unity_flickr_daemon.py
++++ b/src/unity_flickr_daemon.py
+@@ -32,8 +32,9 @@ from gi.repository import GObject
+ from gi.repository import Gio
+ from gi.repository import Dee
+ from gi.repository import Unity, UnityExtras
++import gi
++gi.require_version("Soup", "3.0")
+ from gi.repository import Soup
+-from gi.repository import SoupGNOME
+ 
+ APP_NAME = "unity-lens-photos"
+ LOCAL_PATH = "/usr/share/locale/"
+@@ -138,16 +139,48 @@ class Daemon:
+         """ Define a set of variables used for Soup session management """
+         self._pending = []
+         self._http = []
++        self._cancellable = []
+         for i in range(4):
+             self._pending.append(None)
++            self._cancellable.append(None)
+             self._http.append(self._get_http_session ())
+ 
+ 
+     def _get_http_session (self):
+         """Create an async Soup session"""
+-        session = Soup.SessionAsync()
+-        session.add_feature_by_type(SoupGNOME.ProxyResolverGNOME)
+-        return session
++        return Soup.Session ()
++
++
++    def _cancel_search (self, i):
++        if self._cancellable[i] is not None:
++            self._cancellable[i].cancel()
++        self._pending[i] = None
++        self._cancellable[i] = None
++
++
++    def _start_search (self, i, url, search_args):
++        self._cancel_search(i)
++        msg = Soup.Message.new("GET", url)
++        cancellable = Gio.Cancellable()
++        self._pending[i] = msg
++        self._cancellable[i] = cancellable
++        self._http[i].send_and_read_async(msg, GLib.PRIORITY_DEFAULT,
++                                          cancellable,
++                                          self._search_finished_cb,
++                                          (i, msg, search_args))
++
++
++    def _search_finished_cb (self, session, result, data):
++        i, msg, search_args = data
++        try:
++            body = session.send_and_read_finish(result)
++        except GLib.Error:
++            body = None
++        if self._pending[i] is not msg:
++            return
++        self._pending[i] = None
++        self._cancellable[i] = None
++        self._search_cb(session, msg, search_args, body)
+ 
+ 
+ ########
+@@ -395,10 +428,7 @@ class Daemon:
+         """Cancel all searches and clear the lens"""
+         self._enabled = False
+         for i in range(len(self._pending)):
+-            try:
+-                self._http[i].cancel_message(self._pending[i],Soup.KnownStatusCode.CANCELLED)
+-            except:
+-                pass
++            self._cancel_search(i)
+         self._scope.props.results_model.clear ()
+ 
+ 
+@@ -436,23 +466,19 @@ class Daemon:
+             if search_type is Unity.SearchType.DEFAULT:
+                 print ('Flickr : new search %s' % search_string)
+                 for i in range(4):
+-                    if self._pending[i] is not None:
+-                        self._http[i].cancel_message(self._pending[i],
+-                                                    Soup.KnownStatusCode.CANCELLED)
++                    self._cancel_search(i)
+                     if search_string:
+                         if i > 0:
+                             args = self.query_for_cat(i, search_string, search)
+                             url = self._url_maker(args[0], args[1])
+                             if url:
+-                                self._pending[i] = Soup.Message.new("GET", url)
+-                                self._http[i].queue_message(self._pending[i],self._search_cb,[search_string, model, i, search, 3])
++                                self._start_search(i, url, [search_string, model, i, search, 3])
+                     else:
+                         if i < 3:
+                             args = self.query_for_cat(i, search_string, search)
+                             url = self._url_maker(args[0], args[1])
+                             if url:
+-                                self._pending[i] = Soup.Message.new("GET", url)
+-                                self._http[i].queue_message(self._pending[i],self._search_cb,[search_string, model, i, search, 2])
++                                self._start_search(i, url, [search_string, model, i, search, 2])
+             else:
+                 search.emit('finished')
+         else:
+@@ -498,25 +524,25 @@ class Daemon:
+ # Service answer handling
+ ########
+ 
+-    def _search_cb(self, session, msg, search_args):
++    def _search_cb(self, session, msg, search_args, body=None):
+         """Handle async Soup callback"""
+-        results = self._handle_search_msg(msg, search_args[2])
++        results = self._handle_search_msg(msg, search_args[2], body)
+         self.update_results_model(search_args[0], search_args[1], results, search_args[2], False)
+         if search_args[2] == 2:
+             search_args[3].emit('finished')
+ 
+ 
+-    def _handle_search_msg(self, msg, cat):
++    def _handle_search_msg(self, msg, cat, body=None):
+         """ Handle response message"""
+         results = []
+-        if msg.status_code != 200:
++        if body is None or msg.get_status() != 200:
+             self._pending[cat] = None
+             print ("Error: Unable to get results from the server")
+-            print ("       %d: %s" % (msg.status_code, msg.reason_phrase))
++            print ("       %d: %s" % (msg.get_status(), msg.get_reason_phrase()))
+         else:
+             self._pending[cat] = None
+             try:
+-                results = json.loads(msg.response_body.data)
++                results = json.loads(body.get_data())
+             except:
+                 pass
+         return results

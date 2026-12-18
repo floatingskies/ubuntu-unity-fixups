@@ -1,0 +1,56 @@
+diff --git a/debian/control b/debian/control
+index 8ad2085..4e38ab1 100644
+--- a/debian/control
++++ b/debian/control
+@@ -200,31 +200,6 @@ Description: Core library for the Unity interface - development files
+  .
+  This package contains development files for libraries to be used by unity.
+ 
+-Package: unity-autopilot
+-Section: python
+-Architecture: all
+-Depends: ${misc:Depends},
+-         ${python3:Depends},
+-         autopilot-desktop,
+-         gir1.2-appindicator3-0.1,
+-         gir1.2-dee-1.0,
+-         gir1.2-glib-2.0,
+-         gir1.2-ibus-1.0,
+-         gir1.2-unity-5.0,
+-         python3-compizconfig,
+-         python3-dbus,
+-         python3-testtools,
+-         python3-xdg,
+-         python3-xlib,
+-         libxpathselect1.4v5 (>= 1.4),
+-         mesa-utils,
+-Description: Autopiloted tests for Unity
+- Unity is tested automatically through autopilot, a framework which enables
+- keyboard and mouse events to be triggered on the fly as well as object
+- introspection.  This package contains the specific unity introspection
+- bindings to be able to write tests in python as well as the full test suite
+- for Unity.
+-
+ Package: unity-uwidgets
+ Section: python
+ Architecture: all
+diff --git a/debian/rules b/debian/rules
+index 5fa15b5..21ef955 100755
+--- a/debian/rules
++++ b/debian/rules
+@@ -36,8 +36,6 @@ override_dh_auto_configure:
+ 	dh_auto_configure -- $(cmake_options)
+ 
+ override_dh_install:
+-	# install autopilot tests
+-	cd tests/autopilot; python3 setup.py install --root=$(CURDIR)/debian/tmp --install-layout=deb;
+ 	find debian/tmp/usr/lib -name \*.*a -exec rm {} \;
+ 	rm -rf debian/tmp/usr/share/gconf/schemas
+ 	# install uwidgets
+diff --git a/debian/unity-autopilot.install b/debian/unity-autopilot.install
+deleted file mode 100644
+index 6e2124f..0000000
+--- a/debian/unity-autopilot.install
++++ /dev/null
+@@ -1 +0,0 @@
+-usr/lib/python*/*/unity*
