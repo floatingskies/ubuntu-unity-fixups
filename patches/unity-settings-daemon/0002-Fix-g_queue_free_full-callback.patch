@@ -1,0 +1,16 @@
+diff --git a/gnome-settings-daemon/gnome-settings-manager.c b/gnome-settings-daemon/gnome-settings-manager.c
+index c640eca..002bf28 100644
+--- a/gnome-settings-daemon/gnome-settings-manager.c
++++ b/gnome-settings-daemon/gnome-settings-manager.c
+@@ -80,8 +80,10 @@ G_DEFINE_TYPE (GnomeSettingsManager, gnome_settings_manager, G_TYPE_OBJECT)
+ 
+ static gpointer manager_object = NULL;
+ 
+-static void signal_cache_free (SignalCache *cache)
++static void signal_cache_free (gpointer data)
+ {
++        SignalCache *cache = data;
++
+         if (cache == NULL) {
+             return;
+         }

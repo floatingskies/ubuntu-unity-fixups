@@ -1,0 +1,11 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 9936a44..f66b56c 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1,5 +1,5 @@
+ project (indicator-session C CXX)
+-cmake_minimum_required (VERSION 2.8.9)
++cmake_minimum_required (VERSION 3.5)
+ 
+ set (PROJECT_VERSION "13.10.1")
+ set (PACKAGE ${CMAKE_PROJECT_NAME})

@@ -1,0 +1,102 @@
+diff --git a/debian/compat b/debian/compat
+deleted file mode 100644
+index ec63514..0000000
+--- a/debian/compat
++++ /dev/null
+@@ -1 +0,0 @@
+-9
+diff --git a/debian/control b/debian/control
+index e517966..500ca75 100644
+--- a/debian/control
++++ b/debian/control
+@@ -2,12 +2,10 @@ Source: unity-settings-daemon
+ Section: gnome
+ Priority: optional
+ Maintainer: Ubuntu Desktop Team <ubuntu-desktop@lists.ubuntu.com>
+-Build-Depends: cdbs,
+-               debhelper (>= 9),
++Build-Depends: debhelper-compat (= 13),
+                dh-sequence-translations,
+                gtk-doc-tools,
+                dh-autoreconf,
+-               dh-migrations,
+                autotools-dev,
+                intltool (>= 0.37.1),
+                libdbus-glib-1-dev (>= 0.74),
+@@ -31,7 +29,6 @@ Build-Depends: cdbs,
+                libcanberra-gtk3-dev,
+                libpolkit-gobject-1-dev,
+                libaccountsservice-dev (>= 0.6.34),
+-               libappindicator3-dev (>= 0.4.90),
+                hwdata,
+                libupower-glib-dev (>= 0.99.1),
+                libcolord-dev (>= 0.1.12),
+diff --git a/debian/not-installed b/debian/not-installed
+new file mode 100644
+index 0000000..0c23157
+--- /dev/null
++++ b/debian/not-installed
+@@ -0,0 +1,3 @@
++usr/lib/udev/rules.d/61-gnome-settings-daemon-rfkill.rules
++usr/share/man/man1/unity-settings-daemon.1
++usr/share/unity-settings-daemon-1.0/input-device-example.sh
+diff --git a/debian/rules b/debian/rules
+index f4e7400..c211f13 100755
+--- a/debian/rules
++++ b/debian/rules
+@@ -1,35 +1,27 @@
+ #!/usr/bin/make -f
+ 
+-include /usr/share/cdbs/1/rules/debhelper.mk
+-include /usr/share/cdbs/1/rules/utils.mk
+-include /usr/share/cdbs/1/class/autotools.mk
++CONFIGURE_EXTRA_FLAGS = --disable-packagekit --enable-ibus --enable-fcitx --enable-network-manager
+ 
+-LDFLAGS += -Wl,-O1 -Wl,-z,defs -Wl,--warn-unresolved-symbols -Wl,--as-needed
+-CFLAGS += -Wno-error=incompatible-pointer-types -Wno-error=implicit-int -Wno-error=return-mismatch
++export DEB_CFLAGS_MAINT_APPEND = -Wno-error=implicit-int -Wno-error=incompatible-pointer-types -Wno-error=return-mismatch -Wno-error=implicit-function-declaration
+ 
+-DEB_DH_MAKESHLIBS_ARGS_ALL += -X/usr/lib/unity-settings-daemon-1.0
+-DEB_CONFIGURE_SCRIPT := ./autogen.sh
+-DEB_CONFIGURE_EXTRA_FLAGS = --disable-packagekit --enable-ibus --enable-fcitx --enable-network-manager
++export DEB_LDFLAGS_MAINT_APPEND = -Wl,-O1 -Wl,-z,defs -Wl,--warn-unresolved-symbols -Wl,--as-needed
+ 
++%:
++	dh $@ --with autoreconf,translations
+ 
+-# don't configure with --libdir, but move the files manually, because
+-# other files in /usr/lib/ should not change
+-common-install-impl::
+-	mkdir -p debian/tmp/usr/lib/$(DEB_HOST_MULTIARCH)
+-	mv debian/tmp/usr/lib/lib*.so* debian/tmp/usr/lib/pkgconfig \
+-		debian/tmp/usr/lib/$(DEB_HOST_MULTIARCH)
+-
+-install/unity-settings-daemon::
+-	install -m 644 -D debian/unity-settings-daemon.user-session.upstart debian/unity-settings-daemon/usr/share/upstart/sessions/unity-settings-daemon.conf
+-	install -m 644 -D debian/unity-settings-daemon.user-session.desktop debian/unity-settings-daemon/usr/share/upstart/xdg/autostart/unity-settings-daemon.desktop
+-
+-binary-install/unity-settings-daemon::
+-	find debian -name '*.a' -delete
+-	find debian -name '*.la' -delete
+-
+-binary-post-install/unity-settings-daemon::
+-	dh_migrations
+-	dh_translations
+-
+-common-binary-post-install-arch:: list-missing
++override_dh_auto_configure:
++	dh_auto_configure -- $(CONFIGURE_EXTRA_FLAGS) --libdir=/usr/lib --libexecdir=/usr/lib/unity-settings-daemon
+ 
++override_dh_auto_install:
++	dh_auto_install
++	find debian/tmp -name '*.a' -delete
++	find debian/tmp -name '*.la' -delete
++	mkdir -p debian/tmp/usr/lib/$(DEB_HOST_MULTIARCH)
++	mv debian/tmp/usr/lib/lib*.so* debian/tmp/usr/lib/pkgconfig debian/tmp/usr/lib/$(DEB_HOST_MULTIARCH)/
++
++override_dh_installdocs:
++	dh_installdocs -plibunity-settings-daemon1
++	dh_installdocs --link-doc=libunity-settings-daemon1 -plibunity-settings-daemon-dev
++	dh_installdocs -punity-settings-daemon
++	dh_installdocs -punity-settings-daemon-schemas
++	dh_installdocs -punity-settings-daemon-dev

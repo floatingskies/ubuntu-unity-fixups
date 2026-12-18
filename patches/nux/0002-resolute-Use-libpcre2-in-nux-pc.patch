@@ -1,0 +1,16 @@
+diff --git a/debian/patches/migrate-to-libpcre2.patch b/debian/patches/migrate-to-libpcre2.patch
+index d50b0e7..cf4d6c2 100644
+--- a/debian/patches/migrate-to-libpcre2.patch
++++ b/debian/patches/migrate-to-libpcre2.patch
+@@ -128,3 +128,11 @@ Last-Update: 2026-01-28
+                    )
+  AC_SUBST(NUX_CFLAGS)
+  AC_SUBST(NUX_LIBS)
++--- a/Nux/nux.pc.in
+++++ b/Nux/nux.pc.in
++@@ -8,4 +8,4 @@
++ Version: @VERSION@
++ Libs: -L${libdir} -lnux-@NUX_API_VERSION@
++ Cflags: -I${includedir}/Nux-@NUX_API_VERSION@
++-Requires: glib-2.0 nux-core-@NUX_API_VERSION@ nux-graphics-@NUX_API_VERSION@ @GL_PKGS@ sigc++-2.0 libpcre
+++Requires: glib-2.0 nux-core-@NUX_API_VERSION@ nux-graphics-@NUX_API_VERSION@ @GL_PKGS@ sigc++-2.0 libpcre2-8

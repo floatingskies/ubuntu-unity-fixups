@@ -89,6 +89,7 @@ if grep -q '^ *libsoup-gnome2\.4-dev,$' "$WORK/apply-devel/unity-scope-home/debi
 if grep -q 'Soup\.SessionAsync' "$WORK/apply-devel/unity-lens-photos/src/"*.py; then fail "apply.sh: unity-lens-photos still uses Soup2"; fi
 grep -q '^ *systemd-dev,$' "$WORK/apply-devel/indicator-bluetooth/debian/control" || fail "apply.sh: indicator-bluetooth patch missing"
 [[ ! -e "$WORK/apply-devel/unity/debian/unity-autopilot.install" ]] || fail "apply.sh: unity-autopilot.install still exists"
+grep -q 'Nux/nux.pc.in' "$WORK/apply-devel/nux/debian/patches/migrate-to-libpcre2.patch" || fail "apply.sh: nux libpcre2 pc patch missing"
 ok "apply.sh applies the stable patches and does not touch experimental ones"
 
 mkdir -p "$WORK/apply-exp"
@@ -104,11 +105,15 @@ log "scripts/apply.sh (Resolute branch detection)"
 mkdir -p "$WORK/apply-resolute"
 cp -a "$WORK/indicator-keyboard-resolute" "$WORK/apply-resolute/indicator-keyboard"
 cp -a "$WORK/nux-resolute" "$WORK/apply-resolute/nux"
-"$ROOT/scripts/apply.sh" "$WORK/apply-resolute" indicator-keyboard nux > "$WORK/apply-resolute.log" || fail "apply.sh failed on resolute trees"
+cp -a "$WORK/unity-settings-daemon-resolute" "$WORK/apply-resolute/unity-settings-daemon"
+"$ROOT/scripts/apply.sh" "$WORK/apply-resolute" indicator-keyboard nux unity-settings-daemon > "$WORK/apply-resolute.log" || fail "apply.sh failed on resolute trees"
 grep -q '^ *liblightdm-gobject-dev,$' "$WORK/apply-resolute/indicator-keyboard/debian/control" || fail "apply.sh resolute: liblightdm-gobject-dev missing"
 grep -q '^ *lightdm-vala,$' "$WORK/apply-resolute/indicator-keyboard/debian/control" || fail "apply.sh resolute: lightdm-vala missing"
 [[ -f "$WORK/apply-resolute/nux/debian/patches/remove_unicode_licensed.patch" ]] || fail "apply.sh resolute: nux internal patch missing"
-ok "apply.sh detects the Resolute branches of indicator-keyboard and nux"
+grep -q 'Nux/nux.pc.in' "$WORK/apply-resolute/nux/debian/patches/migrate-to-libpcre2.patch" || fail "apply.sh resolute: nux libpcre2 pc patch missing"
+grep -q 'dh \$@ --with autoreconf,translations' "$WORK/apply-resolute/unity-settings-daemon/debian/rules" || fail "apply.sh resolute: unity-settings-daemon DebHelper migration missing"
+[[ ! -e "$WORK/apply-resolute/unity-settings-daemon/debian/compat" ]] || fail "apply.sh resolute: unity-settings-daemon debian/compat still exists"
+ok "apply.sh detects the Resolute branches of indicator-keyboard, nux and unity-settings-daemon"
 
 log "unity (#222, #197/#184)"
 apply_patch unity "$ROOT/patches/unity/0001-Fix-shutdown-reboot-methods-and-python-escape-warnings.patch"
@@ -139,10 +144,13 @@ ok "indicator packaging checks passed"
 
 log "indicator-session (#223)"
 apply_patch indicator-session "$ROOT/patches/indicator-session/0001-Look-up-display-session-from-logind-and-LightDM.patch"
+apply_patch indicator-session "$ROOT/patches/indicator-session/0002-Require-CMake-3.5.patch"
 grep -q 'indicator_session_util_get_seat_id' "$WORK/indicator-session/src/backend-dbus/utils.c" || fail "indicator-session: utils helper missing"
 grep -q 'indicator_session_util_get_session_id' "$WORK/indicator-session/src/backend-dbus/guest.c" || fail "indicator-session: guest.c not updated"
 grep -q 'indicator_session_util_get_dm_seat_path' "$WORK/indicator-session/src/backend-dbus/utils.h" || fail "indicator-session: utils.h prototype missing"
-ok "indicator-session checks passed (build not run: generated D-Bus headers/toolchain not installed)"
+grep -Eq '^cmake_minimum_required \(VERSION 3\.[5-9]' "$WORK/indicator-session/CMakeLists.txt" || fail "indicator-session: CMake minimum is below 3.5"
+if grep -Eq '^cmake_minimum_required \(VERSION [0-2]\.' "$WORK/indicator-session/CMakeLists.txt"; then fail "indicator-session: old CMake minimum remains"; fi
+ok "indicator-session checks passed (CMake 4.2-compatible minimum; build not run here)"
 
 log "unity-greeter (#217, #219)"
 apply_patch unity-greeter "$ROOT/patches/unity-greeter/0001-Fix-lightdm-and-network-manager-build-deps.patch"
@@ -156,21 +164,37 @@ ok "unity-greeter checks passed (Vala build not run: valac not installed)"
 log "unity-settings-daemon (#218, #149 status)"
 apply_patch unity-settings-daemon "$ROOT/patches/unity-settings-daemon/0001-Do-not-abort-on-touchscreen-mapping-failure.patch"
 apply_patch unity-settings-daemon-resolute "$ROOT/patches/unity-settings-daemon/0001-Do-not-abort-on-touchscreen-mapping-failure.patch"
+apply_patch unity-settings-daemon "$ROOT/patches/unity-settings-daemon/0002-Fix-g_queue_free_full-callback.patch"
+apply_patch unity-settings-daemon-resolute "$ROOT/patches/unity-settings-daemon/0002-Fix-g_queue_free_full-callback.patch"
+apply_patch unity-settings-daemon-resolute "$ROOT/patches/unity-settings-daemon/0003-resolute-Migrate-from-CDBS-to-DebHelper.patch"
 grep -q 'g_warning ("Touchscreen mapping failed' "$WORK/unity-settings-daemon/plugins/xrandr/gsd-xrandr-manager.c" || fail "unity-settings-daemon: warning missing"
 if grep -q 'g_error ("Touchscreen mapping failed' "$WORK/unity-settings-daemon/plugins/xrandr/gsd-xrandr-manager.c"; then fail "unity-settings-daemon: aborting g_error remains"; fi
 grep -q '&error' "$WORK/unity-settings-daemon/plugins/xrandr/gsd-xrandr-manager.c" || fail "unity-settings-daemon: GError passing not fixed"
+grep -q 'static void signal_cache_free (gpointer data)' "$WORK/unity-settings-daemon/gnome-settings-daemon/gnome-settings-manager.c" || fail "unity-settings-daemon: GCC 15 callback fix missing"
+if grep -q 'static void signal_cache_free (SignalCache \*cache)' "$WORK/unity-settings-daemon/gnome-settings-daemon/gnome-settings-manager.c"; then fail "unity-settings-daemon: incompatible g_queue_free_full callback remains"; fi
+grep -q 'static void signal_cache_free (gpointer data)' "$WORK/unity-settings-daemon-resolute/gnome-settings-daemon/gnome-settings-manager.c" || fail "unity-settings-daemon resolute: GCC 15 callback fix missing"
 grep -q 'dh \$@ --with autoreconf,translations' "$WORK/unity-settings-daemon/debian/rules" || fail "unity-settings-daemon: devel is not using dh"
-if grep -q 'include /usr/share/cdbs' "$WORK/unity-settings-daemon-resolute/debian/rules"; then
-  echo "note: unity-settings-daemon resolute branch still uses cdbs (see docs/audit.md #149)"
-fi
-ok "unity-settings-daemon checks passed (full build not run: GTK/Compiz build deps not installed)"
+grep -q 'dh \$@ --with autoreconf,translations' "$WORK/unity-settings-daemon-resolute/debian/rules" || fail "unity-settings-daemon resolute: DebHelper migration missing"
+if grep -q 'include /usr/share/cdbs' "$WORK/unity-settings-daemon-resolute/debian/rules"; then fail "unity-settings-daemon resolute: cdbs include remains"; fi
+grep -q -- '--libdir=/usr/lib --libexecdir=/usr/lib/unity-settings-daemon' "$WORK/unity-settings-daemon-resolute/debian/rules" || fail "unity-settings-daemon resolute: install paths missing in rules"
+grep -q 'DEB_CFLAGS_MAINT_APPEND' "$WORK/unity-settings-daemon-resolute/debian/rules" || fail "unity-settings-daemon resolute: GCC 15 warning flags missing"
+grep -q 'DEB_LDFLAGS_MAINT_APPEND' "$WORK/unity-settings-daemon-resolute/debian/rules" || fail "unity-settings-daemon resolute: link flags missing"
+grep -q 'find debian/tmp -name .\*\.a. -delete' "$WORK/unity-settings-daemon-resolute/debian/rules" || fail "unity-settings-daemon resolute: static lib cleanup missing"
+grep -q 'debhelper-compat (= 13)' "$WORK/unity-settings-daemon-resolute/debian/control" || fail "unity-settings-daemon resolute: debhelper-compat missing"
+if grep -q -E 'cdbs|dh-migrations|libappindicator3-dev' "$WORK/unity-settings-daemon-resolute/debian/control"; then fail "unity-settings-daemon resolute: old/resolved build dependency remains"; fi
+[[ ! -e "$WORK/unity-settings-daemon-resolute/debian/compat" ]] || fail "unity-settings-daemon resolute: debian/compat still exists"
+grep -q '^usr/lib/udev/rules.d/61-gnome-settings-daemon-rfkill.rules$' "$WORK/unity-settings-daemon-resolute/debian/not-installed" || fail "unity-settings-daemon resolute: not-installed file missing"
+ok "unity-settings-daemon checks passed (Resolute DebHelper migration; full build not run here)"
 
 log "unity-lens-photos (#220, #131)"
 apply_patch unity-lens-photos "$ROOT/patches/unity-lens-photos/0001-Drop-obsolete-Picasa-scope-and-libgdata.patch"
 apply_patch unity-lens-photos "$ROOT/patches/unity-lens-photos/0002-Port-from-libsoup2-to-libsoup3.patch"
 compile_py "$WORK/unity-lens-photos/setup.py" "$WORK/unity-lens-photos/build_i18n_ext.py" "$WORK/unity-lens-photos/src/"*.py
-if grep -R -n -E 'gir1\.2-gdata|GData|picasa' "$WORK/unity-lens-photos/debian/control" "$WORK/unity-lens-photos/setup.py" "$WORK/unity-lens-photos/src" "$WORK/unity-lens-photos/data"; then
-  fail "unity-lens-photos: gdata/Picasa references remain"
+if grep -R -n -E 'gir1\.2-gdata|GData' "$WORK/unity-lens-photos/debian/control" "$WORK/unity-lens-photos/setup.py" "$WORK/unity-lens-photos/setup.cfg" "$WORK/unity-lens-photos/src" "$WORK/unity-lens-photos/data"; then
+  fail "unity-lens-photos: gdata references remain"
+fi
+if grep -n -i 'picasa' "$WORK/unity-lens-photos/debian/control" "$WORK/unity-lens-photos/setup.py" "$WORK/unity-lens-photos/setup.cfg" "$WORK/unity-lens-photos/po/POTFILES.in" "$WORK/unity-lens-photos/unity-lens-photos.application.in" "$WORK/unity-lens-photos/src/"*.py "$WORK/unity-lens-photos/data/"*; then
+  fail "unity-lens-photos: leftover Picasa references remain"
 fi
 [[ ! -e "$WORK/unity-lens-photos/src/unity_picasa_daemon.py" ]] || fail "picasa daemon still exists"
 grep -q '^ *gir1\.2-soup-3\.0,$' "$WORK/unity-lens-photos/debian/control" || fail "unity-lens-photos: gir1.2-soup-3.0 missing"
@@ -192,6 +216,8 @@ fi
 ok "unity-lens-photos checks passed"
 
 log "unity-scope-home (#131 leftover libsoup build dependency)"
+git -C "$WORK/unity-scope-home" apply --whitespace=nowarn "$WORK/unity-scope-home/debian/patches/0001-Move-old-changes-to-a-patch.patch" \
+  || fail "unity-scope-home: existing Debian old-changes patch does not apply"
 git -C "$WORK/unity-scope-home" apply --whitespace=nowarn "$WORK/unity-scope-home/debian/patches/drop_smart_scopes_search_and_remove_libsoup.patch" \
   || fail "unity-scope-home: existing Debian libsoup-drop patch does not apply"
 apply_patch unity-scope-home "$ROOT/patches/unity-scope-home/0001-Remove-leftover-libsoup-build-dependency.patch"
@@ -200,16 +226,23 @@ if grep -n -E 'libsoup' "$WORK/unity-scope-home/configure.ac" "$WORK/unity-scope
   fail "unity-scope-home: libsoup references remain in the build"
 fi
 if grep -q 'smart-scopes-search.vala' "$WORK/unity-scope-home/src/Makefile.am"; then fail "unity-scope-home: smart-scopes-search still compiled"; fi
-ok "unity-scope-home checks passed (Vala build not run: valac not installed)"
+grep -q '^  public const string PKGDATADIR = ' "$WORK/unity-scope-home/src/config.vala.in" || fail "unity-scope-home: PKGDATADIR is not public"
+if grep -q '^  const string PKGDATADIR = ' "$WORK/unity-scope-home/src/config.vala.in"; then fail "unity-scope-home: private PKGDATADIR remains"; fi
+ok "unity-scope-home checks passed (PKGDATADIR public via existing Debian patch; Vala build not run here)"
 
 log "nux (#163, Stonking/Tenacious branch)"
 apply_patch nux "$ROOT/patches/nux/0001-stonking-tenacious-Replace-nonfree-Unicode-conversions.patch"
+grep -q '^--- a/Nux/nux.pc.in$' "$WORK/nux/debian/patches/migrate-to-libpcre2.patch" || fail "nux: nux.pc.in hunk missing from libpcre2 patch"
+grep -q '^+Requires:.*libpcre2-8$' "$WORK/nux/debian/patches/migrate-to-libpcre2.patch" || fail "nux: nux.pc.in still requires libpcre"
 git -C "$WORK/nux" apply --whitespace=nowarn "$WORK/nux/debian/patches/remove_unicode_licensed.patch" || fail "nux: debian/patches/remove_unicode_licensed.patch does not apply"
 if grep -q -e 'Copyright 2001-2004 Unicode' -e 'Limitations on Rights to Redistribute' "$WORK/nux/NuxCore/Character/NUni.h" "$WORK/nux/NuxCore/Character/NUni.cpp"; then fail "nux: non-free Unicode notice remains"; fi
 compile_nux nux stonking
 
 log "nux (#163, Resolute branch backport)"
 apply_patch nux-resolute "$ROOT/patches/nux/0001-resolute-Add-clean-room-Unicode-conversions.patch"
+apply_patch nux-resolute "$ROOT/patches/nux/0002-resolute-Use-libpcre2-in-nux-pc.patch"
+grep -q '^--- a/Nux/nux.pc.in$' "$WORK/nux-resolute/debian/patches/migrate-to-libpcre2.patch" || fail "nux-resolute: nux.pc.in hunk missing from libpcre2 patch"
+grep -q '^+Requires:.*libpcre2-8$' "$WORK/nux-resolute/debian/patches/migrate-to-libpcre2.patch" || fail "nux-resolute: nux.pc.in still requires libpcre"
 git -C "$WORK/nux-resolute" apply --whitespace=nowarn "$WORK/nux-resolute/debian/patches/remove_unicode_licensed.patch" || fail "nux-resolute: new debian patch does not apply"
 if grep -q -e 'Copyright 2001-2004 Unicode' -e 'Limitations on Rights to Redistribute' "$WORK/nux-resolute/NuxCore/Character/NUni.h" "$WORK/nux-resolute/NuxCore/Character/NUni.cpp"; then fail "nux-resolute: non-free Unicode notice remains"; fi
 compile_nux nux-resolute resolute

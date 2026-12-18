@@ -54,8 +54,20 @@ apply_dir() {
 for repo in "${REPOS[@]}"; do
   [[ -d "$BASE/$repo" ]] || { echo "skip $repo: directory not found" >&2; continue; }
   case "$repo" in
-    unity|unity-greeter|unity-settings-daemon|indicator-bluetooth|indicator-printers|indicator-session|unity-lens-photos|unity-scope-home)
+    unity|unity-greeter|indicator-bluetooth|indicator-printers|indicator-session|unity-lens-photos|unity-scope-home)
       apply_dir "$repo" "$ROOT/patches/$repo"
+      if [[ "$WITH_EXPERIMENTAL" == 1 ]]; then
+        apply_dir "$repo" "$ROOT/patches/experimental/$repo"
+      fi
+      ;;
+    unity-settings-daemon)
+      apply_one unity-settings-daemon "$ROOT/patches/unity-settings-daemon/0001-Do-not-abort-on-touchscreen-mapping-failure.patch"
+      apply_one unity-settings-daemon "$ROOT/patches/unity-settings-daemon/0002-Fix-g_queue_free_full-callback.patch"
+      if grep -q 'include /usr/share/cdbs/' "$BASE/$repo/debian/rules"; then
+        apply_one unity-settings-daemon "$ROOT/patches/unity-settings-daemon/0003-resolute-Migrate-from-CDBS-to-DebHelper.patch"
+      else
+        echo "skip unity-settings-daemon: 0003 DebHelper migration (debian/rules already uses dh)"
+      fi
       if [[ "$WITH_EXPERIMENTAL" == 1 ]]; then
         apply_dir "$repo" "$ROOT/patches/experimental/$repo"
       fi
@@ -72,6 +84,7 @@ for repo in "${REPOS[@]}"; do
         apply_one nux "$ROOT/patches/nux/0001-stonking-tenacious-Replace-nonfree-Unicode-conversions.patch"
       else
         apply_one nux "$ROOT/patches/nux/0001-resolute-Add-clean-room-Unicode-conversions.patch"
+        apply_one nux "$ROOT/patches/nux/0002-resolute-Use-libpcre2-in-nux-pc.patch"
       fi
       ;;
     *)
@@ -84,4 +97,4 @@ done
 if [[ "$WITH_EXPERIMENTAL" != 1 ]]; then
   echo "Experimental patches were not applied. Use --experimental to include patches/experimental/."
 fi
-echo "Done. Remember: for nux, verify the debian/patches/remove_unicode_licensed.patch with the package build or 'git apply debian/patches/remove_unicode_licensed.patch' in a test copy."
+echo "Done. Remember: for unity-scope-home, run QUILT_PATCHES=debian/patches quilt push -a before building. For nux, verify the debian/patches/remove_unicode_licensed.patch with the package build or 'git apply debian/patches/remove_unicode_licensed.patch' in a test copy."

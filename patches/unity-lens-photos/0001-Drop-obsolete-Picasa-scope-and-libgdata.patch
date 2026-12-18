@@ -41,6 +41,33 @@ index 6878923..c524fbb 100644
           gir1.2-signon-2.0,
           gir1.2-soup-2.4,
           gir1.2-unity-7.0 (>= 7),
+diff --git a/po/POTFILES.in b/po/POTFILES.in
+index 685d092..862bd16 100644
+--- a/po/POTFILES.in
++++ b/po/POTFILES.in
+@@ -1,10 +1,8 @@
+ [encoding: UTF-8]
+ src/unity_facebook_daemon.py
+-src/unity_picasa_daemon.py
+ src/unity_shotwell_daemon.py
+ src/unity_flickr_daemon.py
+ [type: gettext/ini]data/flickr.scope.in
+ [type: gettext/ini]data/facebook.scope.in
+ [type: gettext/ini]data/shotwell.scope.in
+-[type: gettext/ini]data/picasa.scope.in
+ [type: gettext/xml]unity-lens-photos.application.in
+diff --git a/setup.cfg b/setup.cfg
+index 2063269..887d6ad 100644
+--- a/setup.cfg
++++ b/setup.cfg
+@@ -5,7 +5,6 @@ i18n=True
+ domain=unity-lens-photos
+ desktop_files=[("share/unity/scopes/photos", ("data/facebook.scope.in",
+                                               "data/flickr.scope.in",
+-                                              "data/picasa.scope.in",
+                                               "data/shotwell.scope.in",))]
+ xml_files_no_trans=[("share/accounts/applications", ("unity-lens-photos.application.in",))]
+ 
 diff --git a/setup.py b/setup.py
 index 9ce1f4f..91f4731 100644
 --- a/setup.py
@@ -607,3 +634,17 @@ index 2decde5..0000000
 -Expected Results:
 -No result from Picasa in the lens should be displayed. 
 -
+diff --git a/unity-lens-photos.application.in b/unity-lens-photos.application.in
+index c693943..737c915 100644
+--- a/unity-lens-photos.application.in
++++ b/unity-lens-photos.application.in
+@@ -11,9 +11,6 @@
+ 		<service id="facebook-sharing">
+ 			<_description>Search your and your friends' Facebook photos</_description>
+ 		</service>
+-		<service id="picasa">
+-			<_description>Search your Picasa photos</_description>
+-		</service>
+   </services>
+ 
+ </application>
