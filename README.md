@@ -77,6 +77,7 @@ docs/audit.md                          detailed audit, open issues and prioritie
 scripts/verify.sh                      fetches pinned commits, tests apply.sh, applies patches and runs checks
 scripts/apply.sh                       applies patches to already downloaded trees
                                           (use --experimental to include experimental patches)
+scripts/ppa-prepare.sh                 builds unsigned source packages for a Launchpad PPA
 tests/test_nuni.cpp                    tests for the nux UTF conversions
 tests/test_soup3.py                    local libsoup3 test for unity-lens-photos
 ```
@@ -108,6 +109,38 @@ All hashes are from the Launchpad `ubuntu/devel` branch unless noted:
 The script downloads each package at the pinned commit into a temporary directory, tests `scripts/apply.sh` on clean copies (stable patches, `--experimental`, and Resolute branch detection), applies the patches with `git apply --check`/`git apply`, and runs the available checks, including a local libsoup3 test in `tests/test_soup3.py`. Last local run: `All checks passed (39 ok)`.
 
 All 23 binary packages for Resolute 26.04 were built and installed on Ubuntu 26.04 Unity on 2026-12-18 with the patches in this repository. The `unity` package was rebuilt with patch 0004 to fix the Compiz crash on logout/session end. On 2026-12-19, the `libcompizconfig0` and `compiz-gnome` packages were rebuilt with the `compiz` patch to fix the `compiz-config-profile-setter` crash. The experimental patches were compiled, but runtime tests were not run. `verify.sh` does not run full package builds or runtime tests. See `docs/audit.md` for the earlier audit and its limitations.
+
+## Launchpad PPA
+
+A PPA cannot accept binary `.deb` uploads. It takes source packages and Launchpad builds the binaries.
+
+To prepare the source packages for the stable fixes (Resolute 26.04, version suffix `+uu1`):
+
+```bash
+./scripts/ppa-prepare.sh /var/tmp/uu-ppa
+```
+
+The script downloads the Resolute archive sources, applies the stable patches with `scripts/apply.sh`, adds a `+uu1` changelog entry and writes unsigned source packages to `/var/tmp/uu-ppa/source` (11 source packages, 23 binary packages after the Launchpad build). Experimental patches are not included.
+
+To upload them to a PPA under your Launchpad account:
+
+1. Create a PPA in Launchpad, for example `unity-fixups` (`https://launchpad.net/~floatingskies/+create-ppa`).
+2. Add your GPG key and SSH key to your Launchpad profile.
+3. Sign and upload the source packages:
+
+   ```bash
+   debsign /var/tmp/uu-ppa/source/*.changes
+   dput ppa:floatingskies/unity-fixups /var/tmp/uu-ppa/source/*.changes
+   ```
+
+4. Select Resolute 26.04 in the PPA, wait for the builds, then install from the PPA:
+
+   ```bash
+   sudo add-apt-repository ppa:floatingskies/unity-fixups
+   sudo apt-get update
+   ```
+
+Only Resolute 26.04 was built and tested; the PPA source version suffix is `+uu1`.
 
 ## How to apply to local trees
 
