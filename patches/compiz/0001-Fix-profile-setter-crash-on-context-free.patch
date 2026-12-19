@@ -65,20 +65,3 @@ index e51de5e..2fa5593 100644
  
      if (priv->pluginsToSettingsSpecialTypesHashTable)
  	g_hash_table_unref (priv->pluginsToSettingsSpecialTypesHashTable);
-diff --git a/compizconfig/libcompizconfig/src/main.c b/compizconfig/libcompizconfig/src/main.c
-index 1664d40..6cdfaec 100644
---- a/compizconfig/libcompizconfig/src/main.c
-+++ b/compizconfig/libcompizconfig/src/main.c
-@@ -824,6 +824,12 @@ ccsFreeContextDefault (CCSContext * c)
-     if (cPrivate->changedSettings)
- 	cPrivate->changedSettings = ccsSettingListFree (cPrivate->changedSettings, FALSE);
- 
-+    if (cPrivate->backend)
-+    {
-+	ccsDynamicBackendUnref (cPrivate->backend);
-+	cPrivate->backend = NULL;
-+    }
-+
-     if (cPrivate->backendLoader)
- 	ccsBackendLoaderUnref (cPrivate->backendLoader);
- 

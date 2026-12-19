@@ -1,0 +1,37 @@
+diff --git a/tools/compiz_config_profile_setter.c b/tools/compiz_config_profile_setter.c
+--- a/tools/compiz_config_profile_setter.c
++++ b/tools/compiz_config_profile_setter.c
+@@ -211,18 +211,18 @@
+ 
+   if (!set_compiz_profile (context, profile))
+     {
+-      ccsFreeContext (context);
++      ccsContextDestroy (context);
+       return 1;
+     }
+ 
+-  ccsFreeContext (context);
++  ccsContextDestroy (context);
+ 
+   g_print ("Switched to profile '%s' (for environment '%s')\n",
+            profile, g_getenv (COMPIZ_CONFIG_PROFILE_ENV));
+ 
+   /* This is for printing debug informations */
+   context = ccsContextNew (0, &ccsDefaultInterfaceTable);
+-  ccsFreeContext (context);
++  ccsContextDestroy (context);
+ 
+   return 0;
+ }
+diff --git a/tools/unity_active_plugins_safety_check.cpp b/tools/unity_active_plugins_safety_check.cpp
+--- a/tools/unity_active_plugins_safety_check.cpp
++++ b/tools/unity_active_plugins_safety_check.cpp
+@@ -77,7 +77,7 @@
+ 
+   ccsWriteChangedSettings(context);
+   g_settings_sync();
+-  ccsFreeContext(context);
++  ccsContextDestroy(context);
+ 
+   return 0;
+ }

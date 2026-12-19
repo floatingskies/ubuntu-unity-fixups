@@ -87,7 +87,7 @@ The patches are against the pinned commits listed in `README.md`.
 
 **Fix (Resolute patch 0003):**
 
-- `debian/rules`: replace CDBS with `dh $@ --with autoreconf,translations`; configure with `--libdir=/usr/lib --libexecdir=/usr/lib/unity-settings-daemon`; move the shared libraries and pkg-config files to `debian/tmp/usr/lib/$(DEB_HOST_MULTIARCH)`; remove `.a`/`.la` files; add GCC 15 warning flags (`DEB_CFLAGS_MAINT_APPEND`) and linker flags (`DEB_LDFLAGS_MAINT_APPEND`).
+- `debian/rules`: replace CDBS with `dh $@ --with autoreconf,translations`; configure with `--libdir=/usr/lib --libexecdir=/usr/lib/unity-settings-daemon`; skip the upstream unit tests with `override_dh_auto_test` (they do not build `gsd-pnp-ids.h` on Launchpad, and the original CDBS packaging did not run them); move the shared libraries and pkg-config files to `debian/tmp/usr/lib/$(DEB_HOST_MULTIARCH)`; remove `.a`/`.la` files; add GCC 15 warning flags (`DEB_CFLAGS_MAINT_APPEND`) and linker flags (`DEB_LDFLAGS_MAINT_APPEND`).
 - `debian/control`: use `debhelper-compat (= 13)`; remove `cdbs`, `dh-migrations` and the unused `libappindicator3-dev` build dependency; do not add `python-is-python3`.
 - Remove `debian/compat`; add `debian/not-installed` entries for files that are not installed (`usr/lib/udev/rules.d/61-gnome-settings-daemon-rfkill.rules`, `usr/share/man/man1/unity-settings-daemon.1`, `usr/share/unity-settings-daemon-1.0/input-device-example.sh`).
 - The old legacy Upstart session files are not installed; the package uses the systemd user service.
@@ -207,13 +207,15 @@ main
 
 `ccsFreeContextDefault()` frees the context but never releases `cPrivate->backend`. The GSettings backend and its wrappers stay alive with `"changed"` handlers connected to `ccsGSettingsValueChanged` and a stale `priv->context`. When the second context imports a profile and writes GSettings, the old handler fires and dereferences the freed context. Even after releasing the backend, the dconf backend can keep the GSettings object alive through a pending idle callback, so the handler still fires.
 
-**Fix:** `patches/compiz/0001-Fix-profile-setter-crash-on-context-free.patch`:
+**Fix:** `patches/unity/0005-Use-ccsContextDestroy-in-config-tools.patch` and `patches/compiz/0001-Fix-profile-setter-crash-on-context-free.patch`:
 
-- release `cPrivate->backend` in `ccsFreeContextDefault()` before freeing the loader, configuration and context;
-- disconnect `ccsGSettingsValueChanged` from every wrapper in `settingsList` before freeing the list, both on profile change and on backend detach;
+- in `unity`, change the profile setter and the active-plugins safety check from `ccsFreeContext()` to `ccsContextDestroy()`, which releases the backend before freeing the context;
+- in `compiz`, disconnect `ccsGSettingsValueChanged` from every wrapper in `settingsList` before freeing the list, both on profile change and on backend detach;
 - disconnect `gnomeGSettingsValueChanged` from the GNOME integration wrappers before freeing the factory hash table.
 
-**Verification:** the patch applies at the pinned compiz commit; content assertions pass. The crash was reproduced under Xvfb with an isolated read-only dconf directory, and the patched `libcompizconfig`/`libgsettings` libraries completed the profile switch without SIGSEGV. The patched `libcompizconfig0` and `compiz-gnome` packages were built and installed on Ubuntu 26.04 on 2026-12-19; the profile setter exited normally under the same reproduction with the installed system libraries.
+The `ccsFreeContextDefault()` function keeps its API contract of not releasing the backend; the tests use `ccsFreeContext()` with a caller-owned mock backend. The backend is released by `ccsContextDestroy()`, which was already the intended API for this.
+
+**Verification:** both patches apply at the pinned commits; content assertions pass. The crash was reproduced under Xvfb with an isolated read-only dconf directory, and the patched `libcompizconfig`/`libgsettings` libraries completed the profile switch without SIGSEGV. The patched `libcompizconfig0` and `compiz-gnome` packages were built and installed on Ubuntu 26.04 on 2026-12-19; the profile setter exited normally under the same reproduction with the installed system libraries.
 
 ## 3. Open issues still without a patch in this repository
 
@@ -274,18 +276,18 @@ main
 - Apply the `unity-lens-photos` #220 patch (no `libgdata`).
 - Keep the #131 patches (`unity-lens-photos` and `unity-scope-home`). Resolve #205 (fcitx4), #206 (unity-gtk-module) and #153 (GTK2/overlay-scrollbar) to avoid breaking packages in the archive.
 - Review/merge the HiDPI MRs (#213/#214) and the cursor patch (#212).
-- Keep patches #217/#218/#219/#221/#222/#223, the `unity` patch 0004, the `compiz` patch 0001 and nux #163.
+- Keep patches #217/#218/#219/#221/#222/#223, the `unity` patches 0004, 0005 and 0006, the `compiz` patch 0001 and nux #163.
 
 ## 5. Verification performed and limitations
 
-`./scripts/verify.sh` was executed successfully on 2026-12-19 (`All checks passed (39 ok)`):
+`./scripts/verify.sh` was executed successfully on 2026-12-19 (`All checks passed (40 ok)`):
 
 - Downloaded all pinned Launchpad commits and verified the hash (including `unity-scope-home`).
 - Tested `scripts/apply.sh` on clean copies: stable patches without touching experimental ones, `--experimental` mode, and automatic detection of the Resolute branches of `indicator-keyboard`, `nux` and `unity-settings-daemon`.
 - Applied all patches with `git apply --check`/`git apply` (including resolute branches of `indicator-keyboard`, `unity-settings-daemon` and `nux`), keeping the experimental patches (`FindCompiz` and greeter cursor) in a separate section at the end.
 - Validated the Resolute `unity-settings-daemon` patch 0003: DebHelper rules, install paths, GCC 15 flags, `debhelper-compat (= 13)`, removed `debian/compat`, removed old build deps, and `debian/not-installed`.
-- Validated the `unity` patch 0004 (`ThumbnailGenerator` join guards and thread initialization).
-- Validated the `compiz` patch 0001 (backend unref in `ccsFreeContextDefault` and GSettings signal disconnection).
+- Validated the `unity` patch 0004 (`ThumbnailGenerator` join guards and thread initialization), patch 0005 (`ccsContextDestroy` in the Compiz config tools) and patch 0006 (local `nux-4.0.pc` with `libpcre2-8`).
+- Validated the `compiz` patch 0001 (GSettings signal disconnection; the backend is released by `ccsContextDestroy`).
 - Validated Python syntax of `unity/tools/unity.cmake` with `SyntaxWarning` as an error and of the `unity-lens-photos` scripts; ran `tests/test_soup3.py` against a local HTTP server when the Soup 3.0 GIR is installed.
 - Validated removal of libsoup2 in `unity-lens-photos` and of the leftover build-dep in `unity-scope-home`, including the existing Debian Smart Scopes patch.
 - Compiled `NuxCore/Character/NUni.cpp` with `g++ -std=c++14 -Wall -Wextra -Werror` and ran `tests/test_nuni.cpp` for Stonking/Tenacious and Resolute.
@@ -295,4 +297,4 @@ On Ubuntu 26.04 Unity (Resolute), on 2026-12-18, 23 patched binary packages were
 
 `verify.sh` does not run full package builds or runtime tests. Before upload, each patch should still pass `dpkg-buildpackage`/`pbuilder` on all three series (Resolute, Stonking and Tenacious); only Resolute was built here.
 
-No patch has been submitted to GitLab, Launchpad or package repositories; no upload credentials were used in this work.
+No patch has been submitted to GitLab or package repositories. On 2026-12-19 the patched source packages were uploaded to the Launchpad PPA `ppa:floatingskies/unity-fixups` with the account `floatingskies` and key `5C3D 0CB0 C92E 757A 6995 069B A5C1 4D68 E83B 3E4E`. At the last check, Launchpad had not published the binaries yet (all uploads `Pending` publication).

@@ -26,7 +26,7 @@ This directory contains local patches and documentation. Nothing has been submit
 
 Stable patches (`patches/<package>/`):
 
-- `unity`: #222 (shutdown/reboot methods + Python strings), #197/#184 (remove obsolete `unity-autopilot` package), and fix the Compiz crash on logout/session end (`ThumbnailGenerator` destructor joining an unstarted thread).
+- `unity`: #222 (shutdown/reboot methods + Python strings), #197/#184 (remove obsolete `unity-autopilot` package), fix the Compiz crash on logout/session end (`ThumbnailGenerator` destructor joining an unstarted thread), and use `ccsContextDestroy` in the Compiz config tools so the backend is released with the context.
 - `indicator-bluetooth`, `indicator-printers`: #221 (`systemd-dev` in `Build-Depends`, LP #2153375 and #183).
 - `indicator-keyboard`: #221 and #217 (build dependencies for Stonking/Tenacious and for Resolute).
 - `indicator-session`: #223 (look up the user session from logind/LightDM for `systemd --user`) and CMake 3.5 minimum (builds with CMake 4.2).
@@ -35,7 +35,7 @@ Stable patches (`patches/<package>/`):
 - `unity-lens-photos`: #220 (remove the Picasa scope, its leftover build references, and the `libgdata` dependency) and #131/libsoup3 port (replace `gir1.2-soup-2.4` with `gir1.2-soup-3.0`, replace `Soup.SessionAsync`/`queue_message` with `Soup.Session`/`send_and_read_async` and `Gio.Cancellable`).
 - `unity-scope-home`: #131 (remove the leftover `libsoup-gnome2.4-dev` from `Build-Depends`; the existing Debian patch already removes the code and the other libsoup uses, and makes `Config.PKGDATADIR` public).
 - `nux`: #163 (replace the non-free Unicode code with a clean-room implementation; also fixes the existing ICU patch). The Resolute patch also changes `Nux/nux.pc.in` from `libpcre` to `libpcre2-8`.
-- `compiz`: fix the `compiz-config-profile-setter` SIGSEGV when a context is freed (release the backend and disconnect the GSettings `changed` handlers before the context is destroyed).
+- `compiz`: fix the `compiz-config-profile-setter` SIGSEGV when a context is freed (disconnect the GSettings `changed` handlers before the context is destroyed; the backend is released by `ccsContextDestroy` with the `unity` patch 0005).
 
 Experimental patches (`patches/experimental/`):
 
@@ -51,6 +51,8 @@ These two experimental patches were compiled as part of the Ubuntu 26.04 package
 | unity #222 | yes | yes | yes | shutdown/reboot methods and Python strings |
 | unity #197/#184 | yes | yes | yes | remove obsolete `unity-autopilot` package |
 | unity ThumbnailGenerator crash | yes | yes | yes | guard `pthread_join` in `ThumbnailGenerator` destructor |
+| unity profile setter context destroy | yes | yes | yes | use `ccsContextDestroy` in Compiz config tools |
+| unity build with archive nux | yes | yes | yes | use a local `nux-4.0.pc` that requires `libpcre2-8` |
 | unity LP #2173682 (experimental) | yes | yes | yes | `0003-FindCompiz` is mainly for the Tenacious FTBFS |
 | indicator-bluetooth/printers #221 | yes | yes | yes | systemd `.service` files |
 | indicator-keyboard #221 | not applicable | yes | yes | `systemd-dev` only needed from Stonking |
@@ -66,7 +68,7 @@ These two experimental patches were compiled as part of the Ubuntu 26.04 package
 | unity-lens-photos #131 | yes | yes | yes | port to libsoup3 (`gir1.2-soup-3.0`) |
 | unity-scope-home #131 | yes | yes | yes | remove leftover libsoup build-dep |
 | unity-greeter #212 (experimental) | yes | yes | yes | from a closed MR; review before sending |
-| compiz profile setter crash | yes | yes | yes | release backend and disconnect GSettings handlers on context free |
+| compiz profile setter crash | yes | yes | yes | disconnect GSettings handlers on context free |
 
 ## Structure
 
@@ -106,7 +108,7 @@ All hashes are from the Launchpad `ubuntu/devel` branch unless noted:
 ./scripts/verify.sh
 ```
 
-The script downloads each package at the pinned commit into a temporary directory, tests `scripts/apply.sh` on clean copies (stable patches, `--experimental`, and Resolute branch detection), applies the patches with `git apply --check`/`git apply`, and runs the available checks, including a local libsoup3 test in `tests/test_soup3.py`. Last local run: `All checks passed (39 ok)`.
+The script downloads each package at the pinned commit into a temporary directory, tests `scripts/apply.sh` on clean copies (stable patches, `--experimental`, and Resolute branch detection), applies the patches with `git apply --check`/`git apply`, and runs the available checks, including a local libsoup3 test in `tests/test_soup3.py`. Last local run: `All checks passed (40 ok)`.
 
 All 23 binary packages for Resolute 26.04 were built and installed on Ubuntu 26.04 Unity on 2026-12-18 with the patches in this repository. The `unity` package was rebuilt with patch 0004 to fix the Compiz crash on logout/session end. On 2026-12-19, the `libcompizconfig0` and `compiz-gnome` packages were rebuilt with the `compiz` patch to fix the `compiz-config-profile-setter` crash. The experimental patches were compiled, but runtime tests were not run. `verify.sh` does not run full package builds or runtime tests. See `docs/audit.md` for the earlier audit and its limitations.
 
@@ -116,7 +118,7 @@ The Resolute 26.04 packages with the stable fixes are published in the PPA:
 
 <https://launchpad.net/~floatingskies/+archive/ubuntu/unity-fixups>
 
-A PPA cannot accept binary `.deb` uploads. It takes source packages and Launchpad builds the binaries. The PPA contains all 11 source packages (23 binary packages) with the stable patches and the `+uu1` version suffix. Experimental patches are not included.
+A PPA cannot accept binary `.deb` uploads. It takes source packages and Launchpad builds the binaries. The PPA contains all 11 source packages with the stable patches. Experimental patches are not included. The first uploads use the `+uu1` suffix. `unity`, `unity-settings-daemon` and `compiz` also have `+uu2` uploads with fixes for the Launchpad build failures. At the last check, Launchpad had built the `+uu2` packages but had not published any binaries yet: all source uploads showed `Pending` publication, so `apt update` returns HTTP 403 until Launchpad's publisher completes.
 
 To prepare the source packages again:
 
@@ -126,7 +128,7 @@ debsign /var/tmp/uu-ppa/source/*.changes
 dput ppa:floatingskies/unity-fixups /var/tmp/uu-ppa/source/*.changes
 ```
 
-The script downloads the Resolute archive sources, applies the stable patches with `scripts/apply.sh`, adds a `+uu1` changelog entry and writes the source packages to `/var/tmp/uu-ppa/source`.
+The script downloads the Resolute archive sources, applies the stable patches with `scripts/apply.sh`, adds a `+uu1` changelog entry (set `SUFFIX` to change it and `PACKAGES` to select packages) and writes the source packages to `/var/tmp/uu-ppa/source`.
 
 To install from the PPA:
 

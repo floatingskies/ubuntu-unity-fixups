@@ -91,8 +91,8 @@ if grep -q 'Soup\.SessionAsync' "$WORK/apply-devel/unity-lens-photos/src/"*.py; 
 grep -q '^ *systemd-dev,$' "$WORK/apply-devel/indicator-bluetooth/debian/control" || fail "apply.sh: indicator-bluetooth patch missing"
 [[ ! -e "$WORK/apply-devel/unity/debian/unity-autopilot.install" ]] || fail "apply.sh: unity-autopilot.install still exists"
 grep -q 'Nux/nux.pc.in' "$WORK/apply-devel/nux/debian/patches/migrate-to-libpcre2.patch" || fail "apply.sh: nux libpcre2 pc patch missing"
-grep -q 'ccsDynamicBackendUnref (cPrivate->backend)' "$WORK/apply-devel/compiz/compizconfig/libcompizconfig/src/main.c" || fail "apply.sh: compiz backend unref patch missing"
-grep -q 'ccsGSettingsBackendDisconnectSettingsList' "$WORK/apply-devel/compiz/compizconfig/gsettings/gsettings_backend_shared/ccs_gsettings_backend.c" || fail "apply.sh: compiz signal disconnect patch missing"
+grep -q 'ccsGSettingsBackendDisconnectSettingsList (priv, backend)' "$WORK/apply-devel/compiz/compizconfig/gsettings/gsettings_backend_shared/ccs_gsettings_backend.c" || fail "apply.sh: compiz signal disconnect patch missing"
+grep -q 'ccsContextDestroy (context)' "$WORK/apply-devel/unity/tools/compiz_config_profile_setter.c" || fail "apply.sh: unity profile setter destroy patch missing"
 ok "apply.sh applies the stable patches and does not touch experimental ones"
 
 mkdir -p "$WORK/apply-exp"
@@ -123,9 +123,15 @@ apply_patch unity "$ROOT/patches/unity/0001-Fix-shutdown-reboot-methods-and-pyth
 apply_patch unity "$ROOT/patches/unity/0002-Remove-obsolete-unity-autopilot-package.patch"
 git -C "$WORK/unity" apply --check "$ROOT/patches/unity/0004-Fix-ThumbnailGenerator-destructor-crash.patch" || fail "unity: 0004 does not apply"
 git -C "$WORK/unity" apply --whitespace=nowarn "$ROOT/patches/unity/0004-Fix-ThumbnailGenerator-destructor-crash.patch" || fail "unity: could not apply 0004"
+git -C "$WORK/unity" apply --check "$ROOT/patches/unity/0005-Use-ccsContextDestroy-in-config-tools.patch" || fail "unity: 0005 does not apply"
+git -C "$WORK/unity" apply --whitespace=nowarn "$ROOT/patches/unity/0005-Use-ccsContextDestroy-in-config-tools.patch" || fail "unity: could not apply 0005"
+apply_patch unity "$ROOT/patches/unity/0006-Use-libpcre2-in-nux-pkgconfig-during-build.patch"
+grep -q 'libpcre2-8' "$WORK/unity/debian/rules" || fail "unity: nux pkgconfig build fix missing"
 grep -q 'if (thumbnail_thread_)' "$WORK/unity/unity-shared/ThumbnailGenerator.cpp" || fail "unity: ThumbnailGenerator join guard missing"
 grep -q 'if (management_thread_)' "$WORK/unity/unity-shared/ThumbnailGenerator.cpp" || fail "unity: management thread join guard missing"
 grep -q 'management_thread_is_running_(false)' "$WORK/unity/unity-shared/ThumbnailGenerator.cpp" || fail "unity: management thread initialization missing"
+grep -q 'ccsContextDestroy (context)' "$WORK/unity/tools/compiz_config_profile_setter.c" || fail "unity: profile setter does not release the backend"
+if grep -q 'ccsFreeContext' "$WORK/unity/tools/compiz_config_profile_setter.c" "$WORK/unity/tools/unity_active_plugins_safety_check.cpp"; then fail "unity: config tools still use ccsFreeContext"; fi
 if grep -Eq '^[[:space:]]{4}pthread_join\(thumbnail_thread_, NULL\);' "$WORK/unity/unity-shared/ThumbnailGenerator.cpp"; then fail "unity: unguarded ThumbnailGenerator join remains"; fi
 python3 -W error::SyntaxWarning -c "compile(open('$WORK/unity/tools/unity.cmake').read(), 'tools/unity.cmake', 'exec')"
 grep -q 'CallGnomeSessionMethod("RequestReboot"' "$WORK/unity/UnityCore/GnomeSessionManager.cpp" || fail "unity: RequestReboot missing"
@@ -184,6 +190,7 @@ if grep -q 'static void signal_cache_free (SignalCache \*cache)' "$WORK/unity-se
 grep -q 'static void signal_cache_free (gpointer data)' "$WORK/unity-settings-daemon-resolute/gnome-settings-daemon/gnome-settings-manager.c" || fail "unity-settings-daemon resolute: GCC 15 callback fix missing"
 grep -q 'dh \$@ --with autoreconf,translations' "$WORK/unity-settings-daemon/debian/rules" || fail "unity-settings-daemon: devel is not using dh"
 grep -q 'dh \$@ --with autoreconf,translations' "$WORK/unity-settings-daemon-resolute/debian/rules" || fail "unity-settings-daemon resolute: DebHelper migration missing"
+grep -q 'override_dh_auto_test' "$WORK/unity-settings-daemon-resolute/debian/rules" || fail "unity-settings-daemon resolute: unit tests are not disabled"
 if grep -q 'include /usr/share/cdbs' "$WORK/unity-settings-daemon-resolute/debian/rules"; then fail "unity-settings-daemon resolute: cdbs include remains"; fi
 grep -q -- '--libdir=/usr/lib --libexecdir=/usr/lib/unity-settings-daemon' "$WORK/unity-settings-daemon-resolute/debian/rules" || fail "unity-settings-daemon resolute: install paths missing in rules"
 grep -q 'DEB_CFLAGS_MAINT_APPEND' "$WORK/unity-settings-daemon-resolute/debian/rules" || fail "unity-settings-daemon resolute: GCC 15 warning flags missing"
@@ -258,9 +265,9 @@ compile_nux nux-resolute resolute
 
 log "compiz (profile setter crash on context free)"
 apply_patch compiz "$ROOT/patches/compiz/0001-Fix-profile-setter-crash-on-context-free.patch"
-grep -q 'ccsDynamicBackendUnref (cPrivate->backend)' "$WORK/compiz/compizconfig/libcompizconfig/src/main.c" || fail "compiz: backend unref missing in ccsFreeContextDefault"
 grep -q 'ccsGSettingsBackendDisconnectSettingsList' "$WORK/compiz/compizconfig/gsettings/gsettings_backend_shared/ccs_gsettings_backend.c" || fail "compiz: GSettings signal disconnect helper missing"
 grep -q 'g_signal_handlers_disconnect_by_func (settings, gnomeGSettingsValueChanged' "$WORK/compiz/compizconfig/integration/gnome/gsettings/src/ccs_gnome_integration_gsettings_integrated_setting_factory.c" || fail "compiz: integrated setting signal disconnect missing"
+if grep -q 'ccsDynamicBackendUnref (cPrivate->backend)' <(sed -n '/ccsFreeContextDefault/,/^}/p' "$WORK/compiz/compizconfig/libcompizconfig/src/main.c"); then fail "compiz: backend unref must stay in ccsContextDestroy"; fi
 ok "compiz checks passed (profile setter crash fix; runtime test not run here)"
 
 log "experimental patches (FindCompiz and unity-greeter cursor)"

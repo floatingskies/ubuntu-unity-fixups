@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Build source packages for a Launchpad PPA from the Resolute archive sources.
 # Applies the stable fixups patches (scripts/apply.sh, without --experimental),
-# bumps each package to <version>+uu1 and creates unsigned source packages.
+# bumps each package to <version>+${SUFFIX:-uu1} and creates unsigned source packages.
 # Usage: scripts/ppa-prepare.sh [output-dir]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="${1:-/var/tmp/uu-ppa}"
 SERIES="${SERIES:-resolute}"
+SUFFIX="${SUFFIX:-uu1}"
+PACKAGES="${PACKAGES:-all}"
 LP="https://launchpad.net/ubuntu/+archive/primary/+sourcefiles"
 WORK="$OUT/work"
 RESULT="$OUT/source"
@@ -38,6 +40,11 @@ unity-scope-home=6.8.2+19.04.20190412-0ubuntu8
 nux=4.0.8+18.10.20180623-0ubuntu12
 compiz=1:0.9.14.2+25.10.20250930-0ubuntu3
 EOF
+if [[ "$PACKAGES" != "all" ]]; then
+  filter="$(printf '%s\n' $PACKAGES | paste -sd'|' -)"
+  grep -E "^($filter)=" "$OUT/source-versions.txt" > "$OUT/source-versions.tmp"
+  mv "$OUT/source-versions.tmp" "$OUT/source-versions.txt"
+fi
 cat "$OUT/source-versions.txt"
 
 log "Fetching .dsc and source files"
@@ -105,7 +112,7 @@ while IFS='=' read -r pkg version; do
   dir="$WORK/tree/$pkg"
   rm -rf "$dir/.git"
   orig="$(dpkg-parsechangelog -l "$dir/debian/changelog" -S Version)"
-  new="${orig}+uu1"
+  new="${orig}+${SUFFIX}"
   (cd "$dir" && dch --newversion "$new" --distribution "$SERIES" --force-distribution \
     "Rebuild with Ubuntu Unity fixups patches." >/dev/null)
   (cd "$dir" && dpkg-buildpackage -S -us -uc -d >/dev/null)
