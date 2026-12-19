@@ -111,6 +111,7 @@ while IFS='=' read -r pkg version; do
   (cd "$dir" && dpkg-buildpackage -S -us -uc -d >/dev/null)
   cp "$WORK/tree/${pkg}_"*.dsc "$RESULT/"
   cp "$WORK/tree/${pkg}_"*.changes "$RESULT/"
+  cp "$WORK/tree/${pkg}_"*_source.buildinfo "$RESULT/" 2>/dev/null || true
   cp "$WORK/tree/${pkg}_"*.tar.* "$RESULT/" 2>/dev/null || true
   cp "$WORK/tree/${pkg}_"*.diff.gz "$RESULT/" 2>/dev/null || true
   echo "built source $pkg $new"
