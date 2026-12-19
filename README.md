@@ -35,6 +35,7 @@ Stable patches (`patches/<package>/`):
 - `unity-lens-photos`: #220 (remove the Picasa scope, its leftover build references, and the `libgdata` dependency) and #131/libsoup3 port (replace `gir1.2-soup-2.4` with `gir1.2-soup-3.0`, replace `Soup.SessionAsync`/`queue_message` with `Soup.Session`/`send_and_read_async` and `Gio.Cancellable`).
 - `unity-scope-home`: #131 (remove the leftover `libsoup-gnome2.4-dev` from `Build-Depends`; the existing Debian patch already removes the code and the other libsoup uses, and makes `Config.PKGDATADIR` public).
 - `nux`: #163 (replace the non-free Unicode code with a clean-room implementation; also fixes the existing ICU patch). The Resolute patch also changes `Nux/nux.pc.in` from `libpcre` to `libpcre2-8`.
+- `compiz`: fix the `compiz-config-profile-setter` SIGSEGV when a context is freed (release the backend and disconnect the GSettings `changed` handlers before the context is destroyed).
 
 Experimental patches (`patches/experimental/`):
 
@@ -65,6 +66,7 @@ These two experimental patches were compiled as part of the Ubuntu 26.04 package
 | unity-lens-photos #131 | yes | yes | yes | port to libsoup3 (`gir1.2-soup-3.0`) |
 | unity-scope-home #131 | yes | yes | yes | remove leftover libsoup build-dep |
 | unity-greeter #212 (experimental) | yes | yes | yes | from a closed MR; review before sending |
+| compiz profile setter crash | yes | yes | yes | release backend and disconnect GSettings handlers on context free |
 
 ## Structure
 
@@ -95,6 +97,7 @@ All hashes are from the Launchpad `ubuntu/devel` branch unless noted:
 | unity-lens-photos | `5fc4583a69c27796cd2eab561caab4e2e2c9f033` |
 | unity-scope-home | `fb12d1285d1cd1ea67c54956a8b4bb286ee5abe6` |
 | nux | `2c1878a8dae9c63ccc1efb9fad0943d14fe782a6` (resolute: `21899c2d5905b6714e1c85bf32c01dfb55ccb970`) |
+| compiz | `d0e41f0410324a31d1a66580b3da9e8d4978103e` |
 
 ## How to verify
 
@@ -102,9 +105,9 @@ All hashes are from the Launchpad `ubuntu/devel` branch unless noted:
 ./scripts/verify.sh
 ```
 
-The script downloads each package at the pinned commit into a temporary directory, tests `scripts/apply.sh` on clean copies (stable patches, `--experimental`, and Resolute branch detection), applies the patches with `git apply --check`/`git apply`, and runs the available checks, including a local libsoup3 test in `tests/test_soup3.py`. Last local run: `All checks passed (37 ok)`.
+The script downloads each package at the pinned commit into a temporary directory, tests `scripts/apply.sh` on clean copies (stable patches, `--experimental`, and Resolute branch detection), applies the patches with `git apply --check`/`git apply`, and runs the available checks, including a local libsoup3 test in `tests/test_soup3.py`. Last local run: `All checks passed (39 ok)`.
 
-All 23 binary packages for Resolute 26.04 were built and installed on Ubuntu 26.04 Unity on 2026-12-18 with the patches in this repository. The `unity` package was rebuilt with patch 0004 to fix the Compiz crash on logout/session end. The experimental patches were compiled, but runtime tests were not run. `verify.sh` does not run full package builds or runtime tests. See `docs/audit.md` for the earlier audit and its limitations.
+All 23 binary packages for Resolute 26.04 were built and installed on Ubuntu 26.04 Unity on 2026-12-18 with the patches in this repository. The `unity` package was rebuilt with patch 0004 to fix the Compiz crash on logout/session end. On 2026-12-19, the `libcompizconfig0` and `compiz-gnome` packages were rebuilt with the `compiz` patch to fix the `compiz-config-profile-setter` crash. The experimental patches were compiled, but runtime tests were not run. `verify.sh` does not run full package builds or runtime tests. See `docs/audit.md` for the earlier audit and its limitations.
 
 ## How to apply to local trees
 
@@ -194,6 +197,7 @@ fetch indicator-session d34d4b2bd8d4e093f1157254090a5b47888db30e
 fetch unity-lens-photos 5fc4583a69c27796cd2eab561caab4e2e2c9f033
 fetch unity-scope-home fb12d1285d1cd1ea67c54956a8b4bb286ee5abe6
 fetch nux 21899c2d5905b6714e1c85bf32c01dfb55ccb970
+fetch compiz d0e41f0410324a31d1a66580b3da9e8d4978103e
 ```
 
 ### 3. Apply the patches
@@ -221,7 +225,7 @@ cd ~/uu-build/unity-settings-daemon
 DEB_BUILD_OPTIONS=nocheck dpkg-buildpackage -us -uc -b -j"$(nproc)"
 sudo dpkg -i ../libunity-settings-daemon*.deb ../unity-settings-daemon*.deb
 
-for p in unity unity-greeter indicator-bluetooth indicator-printers indicator-keyboard indicator-session unity-lens-photos; do
+for p in unity unity-greeter indicator-bluetooth indicator-printers indicator-keyboard indicator-session unity-lens-photos compiz; do
   (cd ~/uu-build/$p && DEB_BUILD_OPTIONS=nocheck dpkg-buildpackage -us -uc -b -j"$(nproc)") || exit 1
 done
 

@@ -182,6 +182,39 @@ unity::ThumbnailGeneratorImpl::~ThumbnailGeneratorImpl()
 
 **Verification:** patch applies; content assertions pass; the Unity package was rebuilt and installed on Ubuntu 26.04 on 2026-12-18. A test under Xvfb with an isolated dconf copy (start `compiz`, then replace it with `compiz --replace`) exited with status 0 and no SIGSEGV after the rebuilt package was installed. The live Unity session must be restarted (log out and in, or reboot) to load the new `libunityshell.so`.
 
+### 2.14 `compiz` — `compiz-config-profile-setter` crash on context free
+
+**Failure:** on Ubuntu 26.04, `/usr/lib/x86_64-linux-gnu/unity/compiz-config-profile-setter` crashes with SIGSEGV in `ccsObjectGetInterface_` when the profile is switched (for example to `unity-lowgfx`). The crash stack is:
+
+```text
+ccsObjectGetInterface_
+ccsFindPlugin
+findSettingAndPluginToUpdateFromPath
+updateSettingWithGSettingsKeyName
+ccsGSettingsValueChanged
+GSettings "changed" signal
+g_settings_set_value
+writeVariantToKey
+writeOption
+ccsWriteChangedSettingsDefault
+ccsImportFromFileDefault
+ccsSetProfileDefault
+initGeneralOptions
+ccsEmptyContextNew
+ccsContextNew
+main
+```
+
+`ccsFreeContextDefault()` frees the context but never releases `cPrivate->backend`. The GSettings backend and its wrappers stay alive with `"changed"` handlers connected to `ccsGSettingsValueChanged` and a stale `priv->context`. When the second context imports a profile and writes GSettings, the old handler fires and dereferences the freed context. Even after releasing the backend, the dconf backend can keep the GSettings object alive through a pending idle callback, so the handler still fires.
+
+**Fix:** `patches/compiz/0001-Fix-profile-setter-crash-on-context-free.patch`:
+
+- release `cPrivate->backend` in `ccsFreeContextDefault()` before freeing the loader, configuration and context;
+- disconnect `ccsGSettingsValueChanged` from every wrapper in `settingsList` before freeing the list, both on profile change and on backend detach;
+- disconnect `gnomeGSettingsValueChanged` from the GNOME integration wrappers before freeing the factory hash table.
+
+**Verification:** the patch applies at the pinned compiz commit; content assertions pass. The crash was reproduced under Xvfb with an isolated read-only dconf directory, and the patched `libcompizconfig`/`libgsettings` libraries completed the profile switch without SIGSEGV. The patched `libcompizconfig0` and `compiz-gnome` packages were built and installed on Ubuntu 26.04 on 2026-12-19; the profile setter exited normally under the same reproduction with the installed system libraries.
+
 ## 3. Open issues still without a patch in this repository
 
 ### High priority / release blockers
@@ -225,6 +258,7 @@ unity::ThumbnailGeneratorImpl::~ThumbnailGeneratorImpl()
 - Apply the packaging patches #217 (greeter/keyboard), #219, #221 (bluetooth/printers) and the code patches #222, #223, #218 and #212.
 - Apply the Resolute `unity-settings-daemon` patch 0003 (#149, CDBS to DebHelper). The clean 26.04 build was verified with `dpkg-checkbuilddeps` and `dpkg-buildpackage` on 2026-12-18.
 - Apply the `unity` patch 0004 to fix the Compiz crash on logout/session end.
+- Apply the `compiz` patch 0001 to fix the `compiz-config-profile-setter` crash on context free.
 - Evaluate the nux #163 backport (`0001-resolute-...`) if the license policy is also required on 26.04; the original release had an exception.
 - Apply the `unity-lens-photos` patch 0002 (#131 libsoup3) and the `unity-scope-home` patch (leftover build-dep). Resolve #158 (yelp/AppArmor) for security/stability updates.
 
@@ -232,6 +266,7 @@ unity::ThumbnailGeneratorImpl::~ThumbnailGeneratorImpl()
 
 - Apply all patches listed in the matrix, paying attention to `systemd-dev` for `indicator-keyboard` (#221) and to nux #163 (replace the broken ICU patch).
 - Remove `unity-autopilot` (#197), fix the Unity CMake FTBFS (#2173682) and apply the `unity` ThumbnailGenerator crash fix (0004).
+- Apply the `compiz` profile setter crash fix (0001).
 - Apply the #131 patches (`unity-lens-photos` and `unity-scope-home`) and plan #205, #206 and #153 before Tenacious.
 
 ### Tenacious 27.04 (T-Rex)
@@ -239,23 +274,24 @@ unity::ThumbnailGeneratorImpl::~ThumbnailGeneratorImpl()
 - Apply the `unity-lens-photos` #220 patch (no `libgdata`).
 - Keep the #131 patches (`unity-lens-photos` and `unity-scope-home`). Resolve #205 (fcitx4), #206 (unity-gtk-module) and #153 (GTK2/overlay-scrollbar) to avoid breaking packages in the archive.
 - Review/merge the HiDPI MRs (#213/#214) and the cursor patch (#212).
-- Keep patches #217/#218/#219/#221/#222/#223, the `unity` patch 0004 and nux #163.
+- Keep patches #217/#218/#219/#221/#222/#223, the `unity` patch 0004, the `compiz` patch 0001 and nux #163.
 
 ## 5. Verification performed and limitations
 
-`./scripts/verify.sh` was executed successfully on 2026-12-18 (`All checks passed (37 ok)`):
+`./scripts/verify.sh` was executed successfully on 2026-12-19 (`All checks passed (39 ok)`):
 
 - Downloaded all pinned Launchpad commits and verified the hash (including `unity-scope-home`).
 - Tested `scripts/apply.sh` on clean copies: stable patches without touching experimental ones, `--experimental` mode, and automatic detection of the Resolute branches of `indicator-keyboard`, `nux` and `unity-settings-daemon`.
 - Applied all patches with `git apply --check`/`git apply` (including resolute branches of `indicator-keyboard`, `unity-settings-daemon` and `nux`), keeping the experimental patches (`FindCompiz` and greeter cursor) in a separate section at the end.
 - Validated the Resolute `unity-settings-daemon` patch 0003: DebHelper rules, install paths, GCC 15 flags, `debhelper-compat (= 13)`, removed `debian/compat`, removed old build deps, and `debian/not-installed`.
 - Validated the `unity` patch 0004 (`ThumbnailGenerator` join guards and thread initialization).
+- Validated the `compiz` patch 0001 (backend unref in `ccsFreeContextDefault` and GSettings signal disconnection).
 - Validated Python syntax of `unity/tools/unity.cmake` with `SyntaxWarning` as an error and of the `unity-lens-photos` scripts; ran `tests/test_soup3.py` against a local HTTP server when the Soup 3.0 GIR is installed.
 - Validated removal of libsoup2 in `unity-lens-photos` and of the leftover build-dep in `unity-scope-home`, including the existing Debian Smart Scopes patch.
 - Compiled `NuxCore/Character/NUni.cpp` with `g++ -std=c++14 -Wall -Wextra -Werror` and ran `tests/test_nuni.cpp` for Stonking/Tenacious and Resolute.
 - Validated with assertions the changed content of `debian/control`, Unity methods, indicator-session helpers, the xrandr warning, Picasa/GData removal and removal of the non-free Unicode notices in nux.
 
-On Ubuntu 26.04 Unity (Resolute), on 2026-12-18, 23 patched binary packages were built and installed (including the experimental FindCompiz and greeter cursor patches). `unity-settings-daemon` was also built cleanly with `dpkg-checkbuilddeps` passing and `DEB_BUILD_OPTIONS=nocheck dpkg-buildpackage -us -uc -b` (no `-d`). The `unity` package was rebuilt and installed with patch 0004 for the Compiz crash; a compiz `--replace` test under Xvfb exited cleanly with status 0.
+On Ubuntu 26.04 Unity (Resolute), on 2026-12-18, 23 patched binary packages were built and installed (including the experimental FindCompiz and greeter cursor patches). On 2026-12-19, the patched `libcompizconfig0` and `compiz-gnome` packages were built and installed to fix the profile setter crash; the profile setter exited normally in the isolated read-only dconf reproduction. `unity-settings-daemon` was also built cleanly with `dpkg-checkbuilddeps` passing and `DEB_BUILD_OPTIONS=nocheck dpkg-buildpackage -us -uc -b` (no `-d`). The `unity` package was rebuilt and installed with patch 0004 for the Compiz crash; a compiz `--replace` test under Xvfb exited cleanly with status 0.
 
 `verify.sh` does not run full package builds or runtime tests. Before upload, each patch should still pass `dpkg-buildpackage`/`pbuilder` on all three series (Resolute, Stonking and Tenacious); only Resolute was built here.
 

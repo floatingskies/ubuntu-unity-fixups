@@ -30,7 +30,7 @@ shift
 if [[ $# -gt 0 ]]; then
   REPOS=("$@")
 else
-  REPOS=(unity unity-greeter unity-settings-daemon indicator-bluetooth indicator-printers indicator-keyboard indicator-session unity-lens-photos unity-scope-home nux)
+  REPOS=(unity unity-greeter unity-settings-daemon indicator-bluetooth indicator-printers indicator-keyboard indicator-session unity-lens-photos unity-scope-home nux compiz)
 fi
 
 shopt -s nullglob
@@ -54,7 +54,7 @@ apply_dir() {
 for repo in "${REPOS[@]}"; do
   [[ -d "$BASE/$repo" ]] || { echo "skip $repo: directory not found" >&2; continue; }
   case "$repo" in
-    unity|unity-greeter|indicator-bluetooth|indicator-printers|indicator-session|unity-lens-photos|unity-scope-home)
+    unity|unity-greeter|indicator-bluetooth|indicator-printers|indicator-session|unity-lens-photos|unity-scope-home|compiz)
       apply_dir "$repo" "$ROOT/patches/$repo"
       if [[ "$WITH_EXPERIMENTAL" == 1 ]]; then
         apply_dir "$repo" "$ROOT/patches/experimental/$repo"

@@ -1,0 +1,84 @@
+diff --git a/compizconfig/gsettings/gsettings_backend_shared/ccs_gsettings_backend.c b/compizconfig/gsettings/gsettings_backend_shared/ccs_gsettings_backend.c
+index 90a34c8..040bf5c 100644
+--- a/compizconfig/gsettings/gsettings_backend_shared/ccs_gsettings_backend.c
++++ b/compizconfig/gsettings/gsettings_backend_shared/ccs_gsettings_backend.c
+@@ -97,6 +97,19 @@ ccsGSettingsValueChanged (GSettings   *settings,
+ 	updateSettingWithGSettingsKeyName (backend, wrapper, keyName, backendInterface->updateSetting);
+ }
+ 
++static void
++ccsGSettingsBackendDisconnectSettingsList (CCSGSettingsBackendPrivate *priv, CCSBackend *backend)
++{
++    for (GList *l = priv->settingsList; l; l = l->next)
++    {
++	CCSGSettingsWrapper *wrapper = l->data;
++	GSettings *settings = ccsGSettingsWrapperGetGSettings (wrapper);
++
++	if (settings)
++	    g_signal_handlers_disconnect_by_func (settings, ccsGSettingsValueChanged, backend);
++    }
++}
++
+ static CCSGSettingsWrapper *
+ ccsGSettingsBackendGetSettingsObjectForPluginWithPathDefault (CCSBackend *backend,
+ 							      const char *plugin,
+@@ -289,6 +302,7 @@ ccsGSettingsBackendSetCurrentProfileDefault (CCSBackend *backend, const gchar *v
+     if (priv->currentProfileSettings)
+ 	ccsGSettingsWrapperUnref (priv->currentProfileSettings);
+ 
++    ccsGSettingsBackendDisconnectSettingsList (priv, backend);
+     g_list_free_full (priv->settingsList, ccsGSettingsWrapperDestroyNotify);
+     priv->settingsList = NULL;
+ 
+@@ -396,6 +410,7 @@ ccsGSettingsBackendDetachFromBackend (CCSBackend *backend)
+ 	priv->currentProfile = NULL;
+     }
+ 
++    ccsGSettingsBackendDisconnectSettingsList (priv, backend);
+     g_list_free_full (priv->settingsList, ccsGSettingsWrapperDestroyNotify);
+     priv->settingsList = NULL;
+ 
+diff --git a/compizconfig/integration/gnome/gsettings/src/ccs_gnome_integration_gsettings_integrated_setting_factory.c b/compizconfig/integration/gnome/gsettings/src/ccs_gnome_integration_gsettings_integrated_setting_factory.c
+index e51de5e..2fa5593 100644
+--- a/compizconfig/integration/gnome/gsettings/src/ccs_gnome_integration_gsettings_integrated_setting_factory.c
++++ b/compizconfig/integration/gnome/gsettings/src/ccs_gnome_integration_gsettings_integrated_setting_factory.c
+@@ -204,7 +204,22 @@ ccsGSettingsIntegratedSettingFactoryFree (CCSIntegratedSettingFactory *factory)
+ 	g_hash_table_unref (priv->pluginsToSettingsGSettingsWrapperQuarksHashTable);
+ 
+     if (priv->quarksToGSettingsWrappersHashTable)
++    {
++	GHashTableIter iter;
++	gpointer value;
++
++	g_hash_table_iter_init (&iter, priv->quarksToGSettingsWrappersHashTable);
++	while (g_hash_table_iter_next (&iter, NULL, &value))
++	{
++	    CCSGSettingsWrapper *wrapper = value;
++	    GSettings *settings = ccsGSettingsWrapperGetGSettings (wrapper);
++
++	    if (settings)
++		g_signal_handlers_disconnect_by_func (settings, gnomeGSettingsValueChanged, priv->valueChangeData);
++	}
++
+ 	g_hash_table_unref (priv->quarksToGSettingsWrappersHashTable);
++    }
+ 
+     if (priv->pluginsToSettingsSpecialTypesHashTable)
+ 	g_hash_table_unref (priv->pluginsToSettingsSpecialTypesHashTable);
+diff --git a/compizconfig/libcompizconfig/src/main.c b/compizconfig/libcompizconfig/src/main.c
+index 1664d40..6cdfaec 100644
+--- a/compizconfig/libcompizconfig/src/main.c
++++ b/compizconfig/libcompizconfig/src/main.c
+@@ -824,6 +824,12 @@ ccsFreeContextDefault (CCSContext * c)
+     if (cPrivate->changedSettings)
+ 	cPrivate->changedSettings = ccsSettingListFree (cPrivate->changedSettings, FALSE);
+ 
++    if (cPrivate->backend)
++    {
++	ccsDynamicBackendUnref (cPrivate->backend);
++	cPrivate->backend = NULL;
++    }
++
+     if (cPrivate->backendLoader)
+ 	ccsBackendLoaderUnref (cPrivate->backendLoader);
+ 

@@ -71,10 +71,11 @@ fetch_repo unity-lens-photos "$LP/unity-lens-photos" 5fc4583a69c27796cd2eab561ca
 fetch_repo unity-scope-home "$LP/unity-scope-home" fb12d1285d1cd1ea67c54956a8b4bb286ee5abe6
 fetch_repo nux "$LP/nux" 2c1878a8dae9c63ccc1efb9fad0943d14fe782a6
 fetch_repo nux-resolute "$LP/nux" 21899c2d5905b6714e1c85bf32c01dfb55ccb970
+fetch_repo compiz "$LP/compiz" d0e41f0410324a31d1a66580b3da9e8d4978103e
 ok "all pinned commits fetched"
 
 log "scripts/apply.sh (stable patches, experimental excluded)"
-DEVEL_REPOS=(unity unity-greeter unity-settings-daemon indicator-bluetooth indicator-printers indicator-keyboard indicator-session unity-lens-photos unity-scope-home nux)
+DEVEL_REPOS=(unity unity-greeter unity-settings-daemon indicator-bluetooth indicator-printers indicator-keyboard indicator-session unity-lens-photos unity-scope-home nux compiz)
 mkdir -p "$WORK/apply-devel"
 for r in "${DEVEL_REPOS[@]}"; do
   cp -a "$WORK/$r" "$WORK/apply-devel/$r"
@@ -90,6 +91,8 @@ if grep -q 'Soup\.SessionAsync' "$WORK/apply-devel/unity-lens-photos/src/"*.py; 
 grep -q '^ *systemd-dev,$' "$WORK/apply-devel/indicator-bluetooth/debian/control" || fail "apply.sh: indicator-bluetooth patch missing"
 [[ ! -e "$WORK/apply-devel/unity/debian/unity-autopilot.install" ]] || fail "apply.sh: unity-autopilot.install still exists"
 grep -q 'Nux/nux.pc.in' "$WORK/apply-devel/nux/debian/patches/migrate-to-libpcre2.patch" || fail "apply.sh: nux libpcre2 pc patch missing"
+grep -q 'ccsDynamicBackendUnref (cPrivate->backend)' "$WORK/apply-devel/compiz/compizconfig/libcompizconfig/src/main.c" || fail "apply.sh: compiz backend unref patch missing"
+grep -q 'ccsGSettingsBackendDisconnectSettingsList' "$WORK/apply-devel/compiz/compizconfig/gsettings/gsettings_backend_shared/ccs_gsettings_backend.c" || fail "apply.sh: compiz signal disconnect patch missing"
 ok "apply.sh applies the stable patches and does not touch experimental ones"
 
 mkdir -p "$WORK/apply-exp"
@@ -252,6 +255,13 @@ grep -q '^+Requires:.*libpcre2-8$' "$WORK/nux-resolute/debian/patches/migrate-to
 git -C "$WORK/nux-resolute" apply --whitespace=nowarn "$WORK/nux-resolute/debian/patches/remove_unicode_licensed.patch" || fail "nux-resolute: new debian patch does not apply"
 if grep -q -e 'Copyright 2001-2004 Unicode' -e 'Limitations on Rights to Redistribute' "$WORK/nux-resolute/NuxCore/Character/NUni.h" "$WORK/nux-resolute/NuxCore/Character/NUni.cpp"; then fail "nux-resolute: non-free Unicode notice remains"; fi
 compile_nux nux-resolute resolute
+
+log "compiz (profile setter crash on context free)"
+apply_patch compiz "$ROOT/patches/compiz/0001-Fix-profile-setter-crash-on-context-free.patch"
+grep -q 'ccsDynamicBackendUnref (cPrivate->backend)' "$WORK/compiz/compizconfig/libcompizconfig/src/main.c" || fail "compiz: backend unref missing in ccsFreeContextDefault"
+grep -q 'ccsGSettingsBackendDisconnectSettingsList' "$WORK/compiz/compizconfig/gsettings/gsettings_backend_shared/ccs_gsettings_backend.c" || fail "compiz: GSettings signal disconnect helper missing"
+grep -q 'g_signal_handlers_disconnect_by_func (settings, gnomeGSettingsValueChanged' "$WORK/compiz/compizconfig/integration/gnome/gsettings/src/ccs_gnome_integration_gsettings_integrated_setting_factory.c" || fail "compiz: integrated setting signal disconnect missing"
+ok "compiz checks passed (profile setter crash fix; runtime test not run here)"
 
 log "experimental patches (FindCompiz and unity-greeter cursor)"
 apply_patch unity "$ROOT/patches/experimental/unity/0003-Add-local-FindCompiz-CMake-module.patch"
