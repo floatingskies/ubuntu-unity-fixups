@@ -115,9 +115,15 @@ grep -q 'dh \$@ --with autoreconf,translations' "$WORK/apply-resolute/unity-sett
 [[ ! -e "$WORK/apply-resolute/unity-settings-daemon/debian/compat" ]] || fail "apply.sh resolute: unity-settings-daemon debian/compat still exists"
 ok "apply.sh detects the Resolute branches of indicator-keyboard, nux and unity-settings-daemon"
 
-log "unity (#222, #197/#184)"
+log "unity (#222, #197/#184, ThumbnailGenerator crash)"
 apply_patch unity "$ROOT/patches/unity/0001-Fix-shutdown-reboot-methods-and-python-escape-warnings.patch"
 apply_patch unity "$ROOT/patches/unity/0002-Remove-obsolete-unity-autopilot-package.patch"
+git -C "$WORK/unity" apply --check "$ROOT/patches/unity/0004-Fix-ThumbnailGenerator-destructor-crash.patch" || fail "unity: 0004 does not apply"
+git -C "$WORK/unity" apply --whitespace=nowarn "$ROOT/patches/unity/0004-Fix-ThumbnailGenerator-destructor-crash.patch" || fail "unity: could not apply 0004"
+grep -q 'if (thumbnail_thread_)' "$WORK/unity/unity-shared/ThumbnailGenerator.cpp" || fail "unity: ThumbnailGenerator join guard missing"
+grep -q 'if (management_thread_)' "$WORK/unity/unity-shared/ThumbnailGenerator.cpp" || fail "unity: management thread join guard missing"
+grep -q 'management_thread_is_running_(false)' "$WORK/unity/unity-shared/ThumbnailGenerator.cpp" || fail "unity: management thread initialization missing"
+if grep -Eq '^[[:space:]]{4}pthread_join\(thumbnail_thread_, NULL\);' "$WORK/unity/unity-shared/ThumbnailGenerator.cpp"; then fail "unity: unguarded ThumbnailGenerator join remains"; fi
 python3 -W error::SyntaxWarning -c "compile(open('$WORK/unity/tools/unity.cmake').read(), 'tools/unity.cmake', 'exec')"
 grep -q 'CallGnomeSessionMethod("RequestReboot"' "$WORK/unity/UnityCore/GnomeSessionManager.cpp" || fail "unity: RequestReboot missing"
 grep -q 'CallGnomeSessionMethod("RequestShutdown"' "$WORK/unity/UnityCore/GnomeSessionManager.cpp" || fail "unity: RequestShutdown missing"

@@ -21,13 +21,14 @@ The patches are against the pinned commits listed in `README.md`.
 2. `UnityCore/GnomeSessionManager.cpp` calls `Reboot` and `Shutdown` on gnome-session; the correct names are `RequestReboot` and `RequestShutdown`. This causes the extra MATE window / reboot failure in Unity.
 3. LP #2173682 reports a Tenacious FTBFS: `find_package (Compiz REQUIRED)` cannot find `FindCompiz.cmake` when the CMake module directory used to build Compiz differs from the CMake used for Unity.
 
-**Fix:** patches `patches/unity/0001`, `0002` and experimental `patches/experimental/unity/0003`.
+**Fix:** patches `patches/unity/0001`, `0002`, `0004` and experimental `patches/experimental/unity/0003`.
 
 - `0001`: raw strings `r"..."` and `RequestReboot`/`RequestShutdown` methods.
 - `0002`: remove the `unity-autopilot` binary package, its `.install` file and the installation in `debian/rules` (#197); this also resolves #184 (`gir1.2-unity-5.0` no longer exists).
-- `0003` (experimental): add a local pkg-config-based `cmake/FindCompiz.cmake` that loads the Compiz modules from `/usr/share/compiz/cmake`, and add `cmake/` to `CMAKE_MODULE_PATH`. Not compiled with CMake/Compiz; `apply.sh` only applies it with `--experimental`.
+- `0003` (experimental): add a local pkg-config-based `cmake/FindCompiz.cmake` that loads the Compiz modules from `/usr/share/compiz/cmake`, and add `cmake/` to `CMAKE_MODULE_PATH`. `apply.sh` only applies it with `--experimental`. It was compiled in the Ubuntu 26.04 package build on 2026-12-18; runtime not tested.
+- `0004`: fix the Compiz crash on logout/session end; see 2.13.
 
-**Verification:** patches apply; `tools/unity.cmake` compiles without `SyntaxWarning`; content assertions pass. The full CMake build was not run (no `cmake`/`compiz-dev`).
+**Verification:** patches apply; `tools/unity.cmake` compiles without `SyntaxWarning`; content assertions pass. The full Unity package (including the experimental FindCompiz patch) was built and installed on Ubuntu 26.04 on 2026-12-18; the experimental patch has not been runtime-tested.
 
 ### 2.2 `indicator-bluetooth`, `indicator-printers`, `indicator-keyboard` — #221 + LP #2153375 + #183
 
@@ -78,13 +79,20 @@ The patches are against the pinned commits listed in `README.md`.
 
 **Fix:** use `GError *error = NULL`, pass `&error`, log with `g_warning()` and clear with `g_clear_error(&error)` instead of aborting. The patch applies to the devel (Stonking/Tenacious) and resolute branches.
 
-**Verification:** applies at both commits; content assertions pass. Full build not run (GTK/Xrandr dependencies missing).
+**Verification:** applies at both commits; content assertions pass. The patched package was built and installed on Ubuntu 26.04 on 2026-12-18.
 
 ### 2.7 `unity-settings-daemon` — #149 + LP #2143760
 
-**Status:** already fixed on the `ubuntu/devel` branch (Stonking/Tenacious): changelog `26.10.1ubuntu` says "Migrate from CDBS to DebHelper"; `debian/rules` uses `dh $@ --with autoreconf,translations`. The `ubuntu/resolute` branch still uses `include /usr/share/cdbs/...` in `debian/rules`.
+**Status:** fixed. The `ubuntu/devel` branch (Stonking/Tenacious) already uses DebHelper (`dh $@ --with autoreconf,translations`). The `ubuntu/resolute` branch still used `include /usr/share/cdbs/...` and failed on Ubuntu 26.04 because `cdbs` 0.4.182 does not provide `utils.mk` and `class/autotools.mk`. Patch `patches/unity-settings-daemon/0003-resolute-Migrate-from-CDBS-to-DebHelper.patch` migrates the Resolute packaging to DebHelper.
 
-**Pending action:** if Resolute 26.04 needs an update, backport the cdbs→dh migration or confirm that the package published in the archive already uses another version. No cdbs patch was included (large packaging change).
+**Fix (Resolute patch 0003):**
+
+- `debian/rules`: replace CDBS with `dh $@ --with autoreconf,translations`; configure with `--libdir=/usr/lib --libexecdir=/usr/lib/unity-settings-daemon`; move the shared libraries and pkg-config files to `debian/tmp/usr/lib/$(DEB_HOST_MULTIARCH)`; remove `.a`/`.la` files; add GCC 15 warning flags (`DEB_CFLAGS_MAINT_APPEND`) and linker flags (`DEB_LDFLAGS_MAINT_APPEND`).
+- `debian/control`: use `debhelper-compat (= 13)`; remove `cdbs`, `dh-migrations` and the unused `libappindicator3-dev` build dependency; do not add `python-is-python3`.
+- Remove `debian/compat`; add `debian/not-installed` entries for files that are not installed (`usr/lib/udev/rules.d/61-gnome-settings-daemon-rfkill.rules`, `usr/share/man/man1/unity-settings-daemon.1`, `usr/share/unity-settings-daemon-1.0/input-device-example.sh`).
+- The old legacy Upstart session files are not installed; the package uses the systemd user service.
+
+`scripts/apply.sh` applies patch 0003 only when the Resolute `debian/rules` still includes CDBS. A clean build on Ubuntu 26.04 on 2026-12-18 passed `dpkg-checkbuilddeps` and `DEB_BUILD_OPTIONS=nocheck dpkg-buildpackage -us -uc -b` without `-d`. The packages were installed and `unity-settings-daemon` runs as a systemd user service.
 
 ### 2.8 `nux` — #163 + LP #2147049
 
@@ -124,7 +132,7 @@ The patches are against the pinned commits listed in `README.md`.
 
 **Fix:** experimental patch derived from closed MR `unity-greeter!2`, in `patches/experimental/unity-greeter/`: connects the `notify["gtk-cursor-theme-name"]` and `notify["gtk-cursor-theme-size"]` signals to reapply `set_root_cursor()`.
 
-**Verification:** patch applies cleanly and content is checked. Not compiled (no `valac`); `apply.sh` only applies it with `--experimental`. The original MR is closed; review before sending.
+**Verification:** patch applies cleanly and content is checked. It was compiled in the Ubuntu 26.04 package build on 2026-12-18; runtime not tested. `apply.sh` only applies it with `--experimental`. The original MR is closed; review before sending.
 
 ### 2.11 `unity-lens-photos` — #131 / LP #2069962 (libsoup3)
 
@@ -153,6 +161,27 @@ The patches are against the pinned commits listed in `README.md`.
 - `unity-china-video-scope`: removed from Resolute (LP #2142619) and not published in Resolute/Stonking. No patch included.
 - `unity-scope-video-remote`: not published in the archive since before Noble and the code is Python 2; no patch included.
 
+### 2.13 `unity` — Compiz crash on logout/session end
+
+**Failure:** on Ubuntu 26.04, Compiz crashes with SIGSEGV (Apport report `Signal: 11`) when the Unity shell screen is destroyed: at logout/session end and during `compiz --replace`. The backtrace is:
+
+```text
+__pthread_clockjoin_ex (threadid=0, ...)
+unity::ThumbnailGenerator::~ThumbnailGenerator()
+unity::ThumbnailGeneratorImpl::~ThumbnailGeneratorImpl()
+```
+
+`ThumbnailGeneratorImpl::~ThumbnailGeneratorImpl()` calls `pthread_join(thumbnail_thread_, NULL)` unconditionally. If no thumbnail worker was started, `thumbnail_thread_` is 0, and joining thread id 0 crashes. The destructor also ignores `management_thread_`; the constructor does not initialize the management thread fields; and `RunManagement()` clears the wrong flag (`thumbnail_thread_is_running_` instead of `management_thread_is_running_`).
+
+**Fix:** `patches/unity/0004-Fix-ThumbnailGenerator-destructor-crash.patch`:
+
+- initialize `management_thread_is_running_` and `management_thread_` to false and 0;
+- join only created threads in the destructor, and join the management thread as well;
+- join the previous thumbnail/management thread before creating a new one;
+- clear `management_thread_is_running_` in `RunManagement()`, including the error returns.
+
+**Verification:** patch applies; content assertions pass; the Unity package was rebuilt and installed on Ubuntu 26.04 on 2026-12-18. A test under Xvfb with an isolated dconf copy (start `compiz`, then replace it with `compiz --replace`) exited with status 0 and no SIGSEGV after the rebuilt package was installed. The live Unity session must be restarted (log out and in, or reboot) to load the new `libunityshell.so`.
+
 ## 3. Open issues still without a patch in this repository
 
 ### High priority / release blockers
@@ -163,7 +192,7 @@ The patches are against the pinned commits listed in `README.md`.
 | #205 (27.04) | indicator-keyboard, unity-settings-daemon, unity-control-center | fcitx4 was removed from Debian and replaced by fcitx5. `indicator-keyboard` has `fcitx-libs-dev`/`gir1.2-fcitx-1.0`; `unity-settings-daemon` uses `--enable-fcitx` and `fcitx-gclient`; `unity-control-center` too. Migrate to fcitx5 or remove support before Tenacious. |
 | #206 (27.04) | unity-gtk-module | No reverse dependencies on Stonking. Remove the package (and `unity-gtk-module-autopilot`) from the archive; it is another source repository. |
 | #153 (27.04) | overlay-scrollbar / unity-gtk-module / meta package | GTK2 apps break with `undefined reference to symbol ubuntu_gtk_set_use_overlay_scrollbar`. Issue suggestion: remove `overlay-scrollbar`/`overlay-scrollbar-gtk2` from the Recommends of `ubuntu-unity-desktop` (ubuntu-unity-meta, not cloned) or fix the package. |
-| #149 / LP #2143760 | unity-settings-daemon | Fixed on the Stonking/Tenacious branch; Resolute branch still uses cdbs. Backport if needed. |
+| #149 / LP #2143760 | unity-settings-daemon | Fixed in this repository (2.7): Resolute branch migrated from CDBS to DebHelper; clean 26.04 build verified. |
 | #158 / LP #2146369 (26.04, Regression) | yelp | Yelp crashes because of the AppArmor profile/user namespace restriction (bwrap). The fix belongs to the `yelp` package (Canonical), not to an Ubuntu Unity repository. Workaround: AppArmor profile copied from `signal-desktop` and restart `apparmor.service`. |
 
 ### Medium priority / investigation
@@ -174,7 +203,7 @@ The patches are against the pinned commits listed in `README.md`.
 | #211 | light-locker does not lock the screen; log shows `org.freedesktop.login1.NoSessionForPID` and `session_id is not set`. Investigate `XDG_SESSION_ID` in the service/autostart (related to #223) and the logind profile. |
 | #162, #170, #180 | Cancel/logout/reboot and double confirmation. #222 fixes the `RequestReboot`/`RequestShutdown` methods, but cancel/confirmation logic still needs review in `unity` and the indicators. |
 | #171 | "Show my name" does not show the name. It should improve with #223 (session lookup), but it still needs panel validation. |
-| #146 | Compiz crash on the 26.04 Live ISO boot; needs a Compiz backtrace/log, no fix in Unity code. |
+| #146 | Compiz crash on the 26.04 Live ISO boot; a reproducible Compiz SIGSEGV on logout/`--replace` was found in `unity` and fixed in 2.13. The Live ISO boot crash itself was not reproduced, so confirm whether it has the same backtrace. |
 | #161, #165 | Invisible/unresponsive cursor (26.04 regression); investigate Xorg/Compiz/cursor theme; no patch. |
 | #120, #121, #189, #190, #192 | Flicker, app crashes, top bar graphics issue, suspend and freeze; runtime symptoms without deterministic reproduction in the analyzed repositories. |
 | #185, #168 | Wallpaper changes by itself / default wallpaper is blurry; Ubuntu Unity assets/artwork, outside the cloned packages. |
@@ -194,14 +223,15 @@ The patches are against the pinned commits listed in `README.md`.
 ### Resolute 26.04 (LTS)
 
 - Apply the packaging patches #217 (greeter/keyboard), #219, #221 (bluetooth/printers) and the code patches #222, #223, #218 and #212.
+- Apply the Resolute `unity-settings-daemon` patch 0003 (#149, CDBS to DebHelper). The clean 26.04 build was verified with `dpkg-checkbuilddeps` and `dpkg-buildpackage` on 2026-12-18.
+- Apply the `unity` patch 0004 to fix the Compiz crash on logout/session end.
 - Evaluate the nux #163 backport (`0001-resolute-...`) if the license policy is also required on 26.04; the original release had an exception.
 - Apply the `unity-lens-photos` patch 0002 (#131 libsoup3) and the `unity-scope-home` patch (leftover build-dep). Resolve #158 (yelp/AppArmor) for security/stability updates.
-- Check whether the Resolute `unity-settings-daemon` needs a cdbs→dh backport (#149).
 
 ### Stonking 26.10
 
 - Apply all patches listed in the matrix, paying attention to `systemd-dev` for `indicator-keyboard` (#221) and to nux #163 (replace the broken ICU patch).
-- Remove `unity-autopilot` (#197) and fix the Unity CMake FTBFS (#2173682).
+- Remove `unity-autopilot` (#197), fix the Unity CMake FTBFS (#2173682) and apply the `unity` ThumbnailGenerator crash fix (0004).
 - Apply the #131 patches (`unity-lens-photos` and `unity-scope-home`) and plan #205, #206 and #153 before Tenacious.
 
 ### Tenacious 27.04 (T-Rex)
@@ -209,20 +239,24 @@ The patches are against the pinned commits listed in `README.md`.
 - Apply the `unity-lens-photos` #220 patch (no `libgdata`).
 - Keep the #131 patches (`unity-lens-photos` and `unity-scope-home`). Resolve #205 (fcitx4), #206 (unity-gtk-module) and #153 (GTK2/overlay-scrollbar) to avoid breaking packages in the archive.
 - Review/merge the HiDPI MRs (#213/#214) and the cursor patch (#212).
-- Keep patches #217/#218/#219/#221/#222/#223 and nux #163.
+- Keep patches #217/#218/#219/#221/#222/#223, the `unity` patch 0004 and nux #163.
 
 ## 5. Verification performed and limitations
 
-`./scripts/verify.sh` was executed successfully (32 checks):
+`./scripts/verify.sh` was executed successfully on 2026-12-18 (`All checks passed (37 ok)`):
 
 - Downloaded all pinned Launchpad commits and verified the hash (including `unity-scope-home`).
-- Tested `scripts/apply.sh` on clean copies: stable patches without touching experimental ones, `--experimental` mode, and automatic detection of the Resolute branches of `indicator-keyboard` and `nux`.
+- Tested `scripts/apply.sh` on clean copies: stable patches without touching experimental ones, `--experimental` mode, and automatic detection of the Resolute branches of `indicator-keyboard`, `nux` and `unity-settings-daemon`.
 - Applied all patches with `git apply --check`/`git apply` (including resolute branches of `indicator-keyboard`, `unity-settings-daemon` and `nux`), keeping the experimental patches (`FindCompiz` and greeter cursor) in a separate section at the end.
+- Validated the Resolute `unity-settings-daemon` patch 0003: DebHelper rules, install paths, GCC 15 flags, `debhelper-compat (= 13)`, removed `debian/compat`, removed old build deps, and `debian/not-installed`.
+- Validated the `unity` patch 0004 (`ThumbnailGenerator` join guards and thread initialization).
 - Validated Python syntax of `unity/tools/unity.cmake` with `SyntaxWarning` as an error and of the `unity-lens-photos` scripts; ran `tests/test_soup3.py` against a local HTTP server when the Soup 3.0 GIR is installed.
 - Validated removal of libsoup2 in `unity-lens-photos` and of the leftover build-dep in `unity-scope-home`, including the existing Debian Smart Scopes patch.
 - Compiled `NuxCore/Character/NUni.cpp` with `g++ -std=c++14 -Wall -Wextra -Werror` and ran `tests/test_nuni.cpp` for Stonking/Tenacious and Resolute.
 - Validated with assertions the changed content of `debian/control`, Unity methods, indicator-session helpers, the xrandr warning, Picasa/GData removal and removal of the non-free Unicode notices in nux.
 
-Full Debian/Ubuntu package builds could not be executed in this environment (no `valac`, `cmake`, `compiz-dev`, `libwhoopsie-dev`, generated `indicator-session` headers and other dependencies). The experimental patches were not compiled or run. Before upload, each patch should pass `dpkg-buildpackage`/`pbuilder` on all three series.
+On Ubuntu 26.04 Unity (Resolute), on 2026-12-18, 23 patched binary packages were built and installed (including the experimental FindCompiz and greeter cursor patches). `unity-settings-daemon` was also built cleanly with `dpkg-checkbuilddeps` passing and `DEB_BUILD_OPTIONS=nocheck dpkg-buildpackage -us -uc -b` (no `-d`). The `unity` package was rebuilt and installed with patch 0004 for the Compiz crash; a compiz `--replace` test under Xvfb exited cleanly with status 0.
+
+`verify.sh` does not run full package builds or runtime tests. Before upload, each patch should still pass `dpkg-buildpackage`/`pbuilder` on all three series (Resolute, Stonking and Tenacious); only Resolute was built here.
 
 No patch has been submitted to GitLab, Launchpad or package repositories; no upload credentials were used in this work.

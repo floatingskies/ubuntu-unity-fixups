@@ -1,0 +1,71 @@
+diff --git a/unity-shared/ThumbnailGenerator.cpp b/unity-shared/ThumbnailGenerator.cpp
+index c3f596a..809cbbf 100644
+--- a/unity-shared/ThumbnailGenerator.cpp
++++ b/unity-shared/ThumbnailGenerator.cpp
+@@ -87,11 +87,16 @@ public:
+   , thumbnails_mutex_(PTHREAD_MUTEX_INITIALIZER)
+   , thumbnail_thread_is_running_(false)
+   , thumbnail_thread_(0)
++  , management_thread_is_running_(false)
++  , management_thread_(0)
+   {}
+ 
+   ~ThumbnailGeneratorImpl()
+   {
+-    pthread_join(thumbnail_thread_, NULL);
++    if (thumbnail_thread_)
++      pthread_join(thumbnail_thread_, NULL);
++    if (management_thread_)
++      pthread_join(management_thread_, NULL);
+   }
+ 
+   ThumbnailNotifier::Ptr GetThumbnail(std::string const& uri, int size);
+@@ -189,6 +194,11 @@ ThumbnailNotifier::Ptr ThumbnailGeneratorImpl::GetThumbnail(std::string const& u
+   {
+     thread_create_timer_.reset(new glib::Timeout(0, [this]()
+     {
++      if (thumbnail_thread_)
++      {
++        pthread_join(thumbnail_thread_, NULL);
++        thumbnail_thread_ = 0;
++      }
+       thumbnail_thread_is_running_ = true;
+       pthread_create (&thumbnail_thread_, NULL, thumbnail_thread_start, this);
+       thread_create_timer_.reset();
+@@ -368,6 +378,11 @@ void ThumbnailGeneratorImpl::DoCleanup()
+ 
+   if (!management_thread_is_running_)
+   {
++    if (management_thread_)
++    {
++      pthread_join(management_thread_, NULL);
++      management_thread_ = 0;
++    }
+     management_thread_is_running_ = true;
+     pthread_create (&management_thread_, NULL, management_thread_start, this);
+   }
+@@ -383,6 +398,7 @@ void ThumbnailGeneratorImpl::RunManagement()
+   if (err)
+   {
+     LOG_ERROR(logger) << "Impossible to open directory: " << err;
++    management_thread_is_running_ = false;
+     return;
+   }
+ 
+@@ -398,6 +414,7 @@ void ThumbnailGeneratorImpl::RunManagement()
+     if (err)
+     {
+       LOG_ERROR(logger) << "Impossible to get file info: " << err;
++      management_thread_is_running_ = false;
+       return;
+     }
+ 
+@@ -409,7 +426,7 @@ void ThumbnailGeneratorImpl::RunManagement()
+     }
+   }
+ 
+-  thumbnail_thread_is_running_ = false;
++  management_thread_is_running_ = false;
+ }
+ 
+ ThumbnailGenerator::ThumbnailGenerator()

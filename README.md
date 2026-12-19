@@ -26,7 +26,7 @@ This directory contains local patches and documentation. Nothing has been submit
 
 Stable patches (`patches/<package>/`):
 
-- `unity`: #222 (shutdown/reboot methods + Python strings), #197/#184 (remove obsolete `unity-autopilot` package).
+- `unity`: #222 (shutdown/reboot methods + Python strings), #197/#184 (remove obsolete `unity-autopilot` package), and fix the Compiz crash on logout/session end (`ThumbnailGenerator` destructor joining an unstarted thread).
 - `indicator-bluetooth`, `indicator-printers`: #221 (`systemd-dev` in `Build-Depends`, LP #2153375 and #183).
 - `indicator-keyboard`: #221 and #217 (build dependencies for Stonking/Tenacious and for Resolute).
 - `indicator-session`: #223 (look up the user session from logind/LightDM for `systemd --user`) and CMake 3.5 minimum (builds with CMake 4.2).
@@ -49,6 +49,7 @@ These two experimental patches were compiled as part of the Ubuntu 26.04 package
 | --- | --- | --- | --- | --- |
 | unity #222 | yes | yes | yes | shutdown/reboot methods and Python strings |
 | unity #197/#184 | yes | yes | yes | remove obsolete `unity-autopilot` package |
+| unity ThumbnailGenerator crash | yes | yes | yes | guard `pthread_join` in `ThumbnailGenerator` destructor |
 | unity LP #2173682 (experimental) | yes | yes | yes | `0003-FindCompiz` is mainly for the Tenacious FTBFS |
 | indicator-bluetooth/printers #221 | yes | yes | yes | systemd `.service` files |
 | indicator-keyboard #221 | not applicable | yes | yes | `systemd-dev` only needed from Stonking |
@@ -103,7 +104,7 @@ All hashes are from the Launchpad `ubuntu/devel` branch unless noted:
 
 The script downloads each package at the pinned commit into a temporary directory, tests `scripts/apply.sh` on clean copies (stable patches, `--experimental`, and Resolute branch detection), applies the patches with `git apply --check`/`git apply`, and runs the available checks, including a local libsoup3 test in `tests/test_soup3.py`. Last local run: `All checks passed (37 ok)`.
 
-All 23 binary packages for Resolute 26.04 were built and installed on Ubuntu 26.04 Unity on 2026-12-18 with the patches in this repository. The experimental patches were compiled, but runtime tests were not run. `verify.sh` does not run full package builds or runtime tests. See `docs/audit.md` for the earlier audit and its limitations.
+All 23 binary packages for Resolute 26.04 were built and installed on Ubuntu 26.04 Unity on 2026-12-18 with the patches in this repository. The `unity` package was rebuilt with patch 0004 to fix the Compiz crash on logout/session end. The experimental patches were compiled, but runtime tests were not run. `verify.sh` does not run full package builds or runtime tests. See `docs/audit.md` for the earlier audit and its limitations.
 
 ## How to apply to local trees
 
