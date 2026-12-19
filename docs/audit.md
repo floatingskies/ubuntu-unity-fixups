@@ -297,4 +297,4 @@ On Ubuntu 26.04 Unity (Resolute), on 2026-12-18, 23 patched binary packages were
 
 `verify.sh` does not run full package builds or runtime tests. Before upload, each patch should still pass `dpkg-buildpackage`/`pbuilder` on all three series (Resolute, Stonking and Tenacious); only Resolute was built here.
 
-No patch has been submitted to GitLab or package repositories. On 2026-12-19 the patched source packages were uploaded to the Launchpad PPA `ppa:floatingskies/unity-fixups` with the account `floatingskies` and key `5C3D 0CB0 C92E 757A 6995 069B A5C1 4D68 E83B 3E4E`. At the last check, Launchpad had not published the binaries yet (all uploads `Pending` publication).
+No patch has been submitted to GitLab or package repositories. On 2026-12-19 the patched source packages were uploaded to the Launchpad PPA `ppa:floatingskies/unity-fixups` with the account `floatingskies` and key `5C3D 0CB0 C92E 757A 6995 069B A5C1 4D68 E83B 3E4E`. Launchpad built and published all the packages in the PPA on 2026-12-19.

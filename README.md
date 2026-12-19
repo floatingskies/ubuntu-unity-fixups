@@ -118,7 +118,7 @@ The Resolute 26.04 packages with the stable fixes are published in the PPA:
 
 <https://launchpad.net/~floatingskies/+archive/ubuntu/unity-fixups>
 
-A PPA cannot accept binary `.deb` uploads. It takes source packages and Launchpad builds the binaries. The PPA contains all 11 source packages with the stable patches. Experimental patches are not included. The first uploads use the `+uu1` suffix. `unity`, `unity-settings-daemon` and `compiz` also have `+uu2` uploads with fixes for the Launchpad build failures. At the last check, Launchpad had built the `+uu2` packages but had not published any binaries yet: all source uploads showed `Pending` publication, so `apt update` returns HTTP 403 until Launchpad's publisher completes.
+A PPA cannot accept binary `.deb` uploads. It takes source packages and Launchpad builds the binaries. The PPA contains all 11 source packages with the stable patches. Experimental patches are not included. The first uploads use the `+uu1` suffix. `unity`, `unity-settings-daemon` and `compiz` also have `+uu2` uploads with fixes for the Launchpad build failures. Launchpad built all packages and published the PPA on 2026-12-19; `InRelease` and the package indexes are available.
 
 To prepare the source packages again:
 
