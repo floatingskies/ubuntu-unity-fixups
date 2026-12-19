@@ -112,35 +112,33 @@ All 23 binary packages for Resolute 26.04 were built and installed on Ubuntu 26.
 
 ## Launchpad PPA
 
-A PPA cannot accept binary `.deb` uploads. It takes source packages and Launchpad builds the binaries.
+The Resolute 26.04 packages with the stable fixes are published in the PPA:
 
-To prepare the source packages for the stable fixes (Resolute 26.04, version suffix `+uu1`):
+<https://launchpad.net/~floatingskies/+archive/ubuntu/unity-fixups>
+
+A PPA cannot accept binary `.deb` uploads. It takes source packages and Launchpad builds the binaries. The PPA contains all 11 source packages (23 binary packages) with the stable patches and the `+uu1` version suffix. Experimental patches are not included.
+
+To prepare the source packages again:
 
 ```bash
 ./scripts/ppa-prepare.sh /var/tmp/uu-ppa
+debsign /var/tmp/uu-ppa/source/*.changes
+dput ppa:floatingskies/unity-fixups /var/tmp/uu-ppa/source/*.changes
 ```
 
-The script downloads the Resolute archive sources, applies the stable patches with `scripts/apply.sh`, adds a `+uu1` changelog entry and writes unsigned source packages to `/var/tmp/uu-ppa/source` (11 source packages, 23 binary packages after the Launchpad build). Experimental patches are not included.
+The script downloads the Resolute archive sources, applies the stable patches with `scripts/apply.sh`, adds a `+uu1` changelog entry and writes the source packages to `/var/tmp/uu-ppa/source`.
 
-To upload them to a PPA under your Launchpad account:
+To install from the PPA:
 
-1. Create a PPA in Launchpad, for example `unity-fixups` (`https://launchpad.net/~floatingskies/+create-ppa`).
-2. Add your GPG key and SSH key to your Launchpad profile.
-3. Sign and upload the source packages:
+```bash
+sudo add-apt-repository ppa:floatingskies/unity-fixups
+sudo apt-get update
+sudo apt-get install unity unity-greeter unity-settings-daemon \
+  indicator-bluetooth indicator-printers indicator-keyboard indicator-session \
+  unity-lens-photos unity-scope-home nux-tools compiz-gnome libcompizconfig0
+```
 
-   ```bash
-   debsign /var/tmp/uu-ppa/source/*.changes
-   dput ppa:floatingskies/unity-fixups /var/tmp/uu-ppa/source/*.changes
-   ```
-
-4. Select Resolute 26.04 in the PPA, wait for the builds, then install from the PPA:
-
-   ```bash
-   sudo add-apt-repository ppa:floatingskies/unity-fixups
-   sudo apt-get update
-   ```
-
-Only Resolute 26.04 was built and tested; the PPA source version suffix is `+uu1`.
+Only Resolute 26.04 was built and tested. The PPA source packages are signed with the key `5C3D 0CB0 C92E 757A 6995 069B A5C1 4D68 E83B 3E4E` (`Ariel Closs Novais <arielcloss@gmail.com>`).
 
 ## How to apply to local trees
 
