@@ -76,10 +76,12 @@ These two experimental patches were compiled as part of the Ubuntu 26.04 package
 patches/<package>/*.patch              stable patches against pinned commits
 patches/experimental/<package>/*.patch experimental patches, not compiled
 docs/audit.md                          detailed audit, open issues and priorities
+docs/merge-proposals.md                Launchpad merge proposal targets and steps
 scripts/verify.sh                      fetches pinned commits, tests apply.sh, applies patches and runs checks
 scripts/apply.sh                       applies patches to already downloaded trees
                                           (use --experimental to include experimental patches)
 scripts/ppa-prepare.sh                 builds unsigned source packages for a Launchpad PPA
+scripts/mp-prepare.sh                  prepares per-package branches for Launchpad merge proposals
 tests/test_nuni.cpp                    tests for the nux UTF conversions
 tests/test_soup3.py                    local libsoup3 test for unity-lens-photos
 ```
@@ -141,6 +143,24 @@ sudo apt-get install unity unity-greeter unity-settings-daemon \
 ```
 
 Only Resolute 26.04 was built and tested. The PPA source packages are signed with the key `5C3D 0CB0 C92E 757A 6995 069B A5C1 4D68 E83B 3E4E` (`Ariel Closs Novais <arielcloss@gmail.com>`).
+
+## Merge proposals for Ubuntu Unity
+
+`docs/merge-proposals.md` lists the Launchpad target repositories
+(`lp:ubuntu/+source/<package>`, branch `ubuntu/resolute`) and the steps to
+propose the stable Resolute fixes for the Ubuntu Unity team.
+
+To create the local branches with one commit per fix and a `debian/changelog`
+entry with the next Ubuntu revision:
+
+```bash
+./scripts/mp-prepare.sh /var/tmp/ubuntu-unity-mp
+```
+
+The script prepares all 11 packages, writes the branch `fixups/resolute` to
+`/var/tmp/ubuntu-unity-mp/work/<package>` and exports the commits as patches in
+`/var/tmp/ubuntu-unity-mp/patches/<package>/`. It does not push anything. The
+experimental patches are not included.
 
 ## How to apply to local trees
 
